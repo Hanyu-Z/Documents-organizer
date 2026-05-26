@@ -3,9 +3,13 @@
 """
 import numpy as np
 import os
+import json
+import re
+from collections import Counter
 from sklearn.cluster import KMeans, DBSCAN
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics.pairwise import cosine_similarity
+from sklearn.metrics import silhouette_score
 from typing import List, Dict, Optional, Tuple
 from datetime import datetime, timedelta
 import logging
@@ -31,8 +35,8 @@ class ClusterService:
     def cluster_files(
         self,
         files: List[FileInfo],
-        intent: Optional[str] = None,
-        num_clusters: int = 5,
+        intents: Optional[List[str]] = None,
+        num_clusters: Optional[int] = None,
         include_time: bool = True,
         include_projects: bool = True
     ) -> List[ClusterInfo]:
@@ -41,8 +45,8 @@ class ClusterService:
 
         Args:
             files: 文件列表
-            intent: 用户意图描述
-            num_clusters: 聚类数量
+            intents: 用户意图描述列表（可多选，可为空）
+            num_clusters: 聚类数量，None 时由轮廓系数自动选择
             include_time: 是否包含时间因素
             include_projects: 是否保持项目包结构
 
@@ -51,6 +55,9 @@ class ClusterService:
         """
         if not files:
             return []
+
+        # 标准化 intents
+        intents = [s.strip() for s in (intents or []) if s and s.strip()]
 
         # 如果有项目文件夹，优先按项目分组
         if include_projects:
@@ -73,8 +80,12 @@ class ClusterService:
                 include_time=include_time
             )
 
-            # 执行聚类
-            n_clusters = min(num_clusters, len(project_files))
+            # 决定聚类数量：用户指定优先，否则用轮廓系数自动选
+            if num_clusters is not None and num_clusters > 0:
+                n_clusters = min(num_clusters, len(project_files))
+            else:
+                n_clusters = self._choose_k(similarity_matrix, len(project_files))
+
             labels = self._perform_clustering(
                 similarity_matrix,
                 n_clusters=n_clusters
@@ -89,9 +100,12 @@ class ClusterService:
 
             all_clusters.extend(clusters)
 
-        # 根据用户意图调整聚类（可选）
-        if intent:
-            all_clusters = self._adjust_by_intent(all_clusters, intent)
+        # 用 LLM 为聚类生成抽象主题名（覆盖启发式名称）
+        self._name_clusters_with_llm(all_clusters, intents)
+
+        # 根据用户意图调整聚类（多意图融合为单向量）
+        if intents:
+            all_clusters = self._adjust_by_intent(all_clusters, intents)
 
         # 对每个聚类进行内部分类（资料/参考/执行/测试）
         all_clusters = self._classify_usage_types(all_clusters)
@@ -206,6 +220,44 @@ class ClusterService:
             # 如果聚类失败，返回所有文件在一个聚类中
             return np.zeros(len(similarity_matrix))
 
+    def _choose_k(self, similarity_matrix: np.ndarray, n_samples: int) -> int:
+        """
+        通过轮廓系数自动选择最优聚类数。
+
+        - 候选 K 范围: [2, min(10, n // 2)]
+        - 用 1 - similarity 作为预计算距离矩阵, silhouette_score 用 'precomputed'
+        - 找不到有效 K 时退回到 max(2, round(sqrt(n/2)))
+        """
+        if n_samples < 4:
+            return min(2, n_samples)
+
+        distance_matrix = 1.0 - similarity_matrix
+        np.fill_diagonal(distance_matrix, 0.0)
+        distance_matrix = np.clip(distance_matrix, 0.0, None)
+
+        max_k = min(10, n_samples // 2)
+        if max_k < 2:
+            return 2
+
+        best_k = 2
+        best_score = -1.0
+
+        for k in range(2, max_k + 1):
+            try:
+                kmeans = KMeans(n_clusters=k, random_state=42, n_init=10)
+                labels = kmeans.fit_predict(distance_matrix)
+                if len(set(labels)) < 2:
+                    continue
+                score = silhouette_score(distance_matrix, labels, metric="precomputed")
+                if score > best_score:
+                    best_score = score
+                    best_k = k
+            except Exception as e:
+                logger.warning(f"评估 K={k} 失败: {e}")
+
+        logger.info(f"自动选定聚类数 K={best_k}（轮廓系数={best_score:.3f}, n={n_samples}）")
+        return best_k
+
     def _create_clusters(
         self,
         files: List[FileInfo],
@@ -313,19 +365,148 @@ class ClusterService:
             "end": max(timestamps)
         }
 
+    def _name_clusters_with_llm(
+        self,
+        clusters: List[ClusterInfo],
+        intents: List[str]
+    ) -> None:
+        """
+        用 LLM 为每个聚类同时生成抽象主题名 + 关键词，原地写入 cluster.name / cluster.keywords。
+        采用单次批量调用：让模型同时看到所有聚类，名称之间互相区分。
+        优先使用文件标题/摘要/内容预览作为命名依据，文件名作为辅助。
+        失败时退回到关键词启发式。
+        """
+        if not clusters:
+            return
+
+        # 构造每个聚类的描述（取每个聚类前 6 个文件，附带标题、摘要、内容预览片段）
+        cluster_blocks = []
+        for idx, c in enumerate(clusters):
+            sample_files = c.files[:6]
+            lines = []
+            for f in sample_files:
+                # 优先使用提取出来的标题/摘要，最后才是文件名
+                bits = []
+                if f.title and f.title.strip() and f.title.strip() != f.name:
+                    bits.append(f"标题《{f.title.strip()}》")
+                if f.description and f.description.strip():
+                    desc = f.description.strip()[:80]
+                    bits.append(f"摘要「{desc}」")
+                if f.content_preview and not bits:
+                    preview = f.content_preview.strip()[:120]
+                    if preview:
+                        bits.append(f"片段「{preview}」")
+                hint = "；".join(bits) if bits else "（无内容预览）"
+                lines.append(f"  - 文件名：{f.name}｜{hint}")
+            cluster_blocks.append(
+                f"聚类#{idx}（共 {c.file_count} 个文件）：\n" + "\n".join(lines)
+            )
+
+        intent_hint = ""
+        if intents:
+            intent_hint = (
+                f"\n用户当前的整理意图：{'；'.join(intents)}\n"
+                "请优先选择能呼应这些意图的命名角度。\n"
+            )
+
+        prompt = (
+            "你是文档组织助手。下面是若干个由聚类算法分出的文档组，"
+            "每个文件给出了文件名、标题、摘要等信息。\n\n"
+            "请基于**文件内容（标题、摘要、片段）**，为每一个聚类同时输出：\n"
+            "  · name：一个抽象的主题名称（4-12 个汉字，简洁概括，不要书名号/引号/emoji，"
+            "**绝对不能直接用某个具体文件的标题或文件名**，不同聚类必须彼此区分）；\n"
+            "  · keywords：3-5 个高质量主题关键词（每个 2-6 个汉字，"
+            "**不要使用 v1/v2/final/PDF 之类的版本标识或扩展名**，关键词要能体现主题）。\n"
+            f"{intent_hint}\n"
+            f"{chr(10).join(cluster_blocks)}\n\n"
+            "请严格按以下 JSON 格式返回，clusters 数组长度必须等于聚类数量：\n"
+            '{"clusters": [{"name": "主题名", "keywords": ["关键词1","关键词2","关键词3"]}, ...]}\n'
+        )
+
+        try:
+            response = self.client.chat.completions.create(
+                model=settings.CHAT_MODEL,
+                messages=[
+                    {"role": "system", "content": "你是中文文档主题命名专家，只返回严格的 JSON。"},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.3,
+                response_format={"type": "json_object"},
+            )
+            content = response.choices[0].message.content or "{}"
+            data = json.loads(content)
+            items = data.get("clusters") or data.get("names") or []
+            if not isinstance(items, list):
+                raise ValueError(f"clusters 字段不是列表: {items}")
+
+            for i, c in enumerate(clusters):
+                item = items[i] if i < len(items) else None
+                if isinstance(item, dict):
+                    name = (item.get("name") or "").strip()
+                    keywords = item.get("keywords") or []
+                    if isinstance(keywords, list):
+                        keywords = [str(k).strip() for k in keywords if str(k).strip()][:5]
+                    else:
+                        keywords = []
+                    c.name = name or self._fallback_cluster_name(c.files)
+                    if keywords:
+                        c.keywords = keywords
+                elif isinstance(item, str) and item.strip():
+                    # 兼容旧格式
+                    c.name = item.strip()
+                else:
+                    c.name = self._fallback_cluster_name(c.files)
+            logger.info(f"LLM 命名完成: {[(c.name, c.keywords) for c in clusters]}")
+        except Exception as e:
+            logger.warning(f"LLM 主题命名失败，退回启发式: {e}")
+            for c in clusters:
+                c.name = self._fallback_cluster_name(c.files)
+
+    def _fallback_cluster_name(self, files: List[FileInfo]) -> str:
+        """LLM 不可用时的关键词启发式命名 —— 不直接使用任何单个文件名。"""
+        if not files:
+            return "未命名聚类"
+
+        # 中文停用词 + 常见无意义 token
+        stop = {
+            "的", "了", "和", "与", "及", "或", "在", "是", "对", "for", "the",
+            "and", "of", "to", "a", "an", "doc", "docx", "pdf", "md", "txt",
+            "v1", "v2", "final", "draft", "report", "新", "新的", "副本",
+        }
+
+        tokens: List[str] = []
+        for f in files[:10]:
+            base = re.sub(r"\.[a-zA-Z0-9]+$", "", f.name)
+            parts = re.split(r"[\s_\-.，。、,]+", base)
+            tokens.extend(parts)
+            if f.title:
+                tokens.extend(re.split(r"[\s_\-.，。、,]+", f.title))
+
+        cleaned = [
+            t for t in tokens
+            if t and len(t) > 1 and t.lower() not in stop and not t.isdigit()
+        ]
+        if not cleaned:
+            return f"{files[0].file_type.value} 集合"
+
+        top = [w for w, _ in Counter(cleaned).most_common(3)]
+        name = " · ".join(top)
+        return name[:14] if len(name) > 14 else name
+
     def _adjust_by_intent(
         self,
         clusters: List[ClusterInfo],
-        intent: str
+        intents: List[str]
     ) -> List[ClusterInfo]:
-        """根据用户意图调整聚类"""
+        """根据用户意图调整聚类（多意图融合为单向量）"""
         try:
-            # 为意图创建向量
+            # 为每个意图生成向量，然后取平均代表"用户综合意图"
             response = self.client.embeddings.create(
                 model=settings.EMBEDDING_MODEL,
-                input=[intent]
+                input=intents
             )
-            intent_embedding = np.array(response.data[0].embedding)
+            intent_vecs = np.array([d.embedding for d in response.data])
+            intent_embedding = intent_vecs.mean(axis=0)
 
             # 计算每个聚类与意图的相似度
             cluster_scores = []

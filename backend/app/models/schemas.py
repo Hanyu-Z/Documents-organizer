@@ -92,8 +92,8 @@ class ScanResponse(BaseModel):
 
 class ClusterRequest(BaseModel):
     """聚类请求"""
-    intent: Optional[str] = None  # 用户意图描述
-    num_clusters: int = 5
+    intents: Optional[List[str]] = None  # 用户意图描述（多选，可为空）
+    num_clusters: Optional[int] = None  # 不指定时由后端自动决定
     include_time: bool = True
     include_projects: bool = True
 

@@ -101,6 +101,66 @@ async def health_check():
     return {"status": "healthy"}
 
 
+@app.post("/api/open")
+async def open_file(path: str):
+    """
+    在系统默认应用中打开文件或文件夹。
+
+    Args:
+        path: 文件或文件夹绝对路径
+    """
+    target = Path(path).expanduser()
+    if not target.exists():
+        raise HTTPException(status_code=404, detail=f"路径不存在: {target}")
+
+    system = platform.system()
+    try:
+        if system == "Darwin":
+            await asyncio.to_thread(subprocess.run, ["open", str(target)], check=True)
+        elif system == "Windows":
+            await asyncio.to_thread(os.startfile, str(target))  # type: ignore[attr-defined]
+        else:
+            await asyncio.to_thread(subprocess.run, ["xdg-open", str(target)], check=True)
+    except subprocess.CalledProcessError as e:
+        raise HTTPException(status_code=500, detail=f"打开失败: {e}")
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=500, detail=f"找不到系统命令: {e}")
+
+    return {"success": True, "path": str(target)}
+
+
+@app.post("/api/reveal")
+async def reveal_in_folder(path: str):
+    """
+    在文件管理器中显示并选中该文件。
+    """
+    target = Path(path).expanduser()
+    if not target.exists():
+        raise HTTPException(status_code=404, detail=f"路径不存在: {target}")
+
+    system = platform.system()
+    try:
+        if system == "Darwin":
+            await asyncio.to_thread(
+                subprocess.run, ["open", "-R", str(target)], check=True
+            )
+        elif system == "Windows":
+            await asyncio.to_thread(
+                subprocess.run, ["explorer", "/select,", str(target)]
+            )
+        else:
+            # Linux 多数文件管理器没有统一的 "reveal" 参数，退而打开父目录
+            await asyncio.to_thread(
+                subprocess.run, ["xdg-open", str(target.parent)], check=True
+            )
+    except subprocess.CalledProcessError as e:
+        raise HTTPException(status_code=500, detail=f"显示失败: {e}")
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=500, detail=f"找不到系统命令: {e}")
+
+    return {"success": True, "path": str(target)}
+
+
 @app.post("/api/native-picker")
 async def native_folder_picker():
     """
@@ -352,7 +412,7 @@ async def create_clusters(request: ClusterRequest):
         logger.info("开始聚类分析...")
         clusters = cluster_svc.cluster_files(
             files=processed_files,
-            intent=request.intent,
+            intents=request.intents,
             num_clusters=request.num_clusters,
             include_time=request.include_time,
             include_projects=request.include_projects

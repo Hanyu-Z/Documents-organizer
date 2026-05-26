@@ -83,8 +83,8 @@ export interface ScanResponse {
 
 // 聚类请求
 export interface ClusterRequest {
-  intent?: string;
-  num_clusters: number;
+  intents?: string[];
+  num_clusters?: number;
   include_time: boolean;
   include_projects: boolean;
 }

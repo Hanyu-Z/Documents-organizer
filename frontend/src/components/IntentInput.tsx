@@ -1,13 +1,13 @@
 /**
- * 意图输入组件
+ * 意图输入组件 — 支持多选 / 不选（自动按主题聚类）
  */
 import { useState } from 'react';
-import { Sparkles, Loader2 } from 'lucide-react';
+import { Sparkles, Loader2, X, Plus } from 'lucide-react';
 import { clusterApi } from '../services/api';
 
 interface ClusterRequest {
-  intent?: string;
-  num_clusters: number;
+  intents?: string[];
+  num_clusters?: number;
   include_time: boolean;
   include_projects: boolean;
 }
@@ -23,27 +23,54 @@ interface IntentInputProps {
   onClusterComplete: (response: ClusterResponse) => void;
 }
 
+const SAMPLE_INTENTS = [
+  '整理资料文献',
+  '整理项目文件',
+  '整理课程作业',
+  '提取某主题相关资料',
+  '归档学习笔记',
+  '梳理工作汇报材料',
+  '整理实验与数据',
+  '收集会议与纪要',
+];
+
 export default function IntentInput({ onClusterComplete }: IntentInputProps) {
-  const [intent, setIntent] = useState('');
-  const [numClusters, setNumClusters] = useState(5);
+  const [selectedIntents, setSelectedIntents] = useState<string[]>([]);
+  const [customInput, setCustomInput] = useState('');
   const [includeTime, setIncludeTime] = useState(true);
   const [includeProjects, setIncludeProjects] = useState(true);
   const [processing, setProcessing] = useState(false);
+
+  const toggleIntent = (intent: string) => {
+    setSelectedIntents((prev) =>
+      prev.includes(intent) ? prev.filter((i) => i !== intent) : [...prev, intent]
+    );
+  };
+
+  const addCustomIntent = () => {
+    const v = customInput.trim();
+    if (v && !selectedIntents.includes(v)) {
+      setSelectedIntents((prev) => [...prev, v]);
+    }
+    setCustomInput('');
+  };
+
+  const removeIntent = (intent: string) => {
+    setSelectedIntents((prev) => prev.filter((i) => i !== intent));
+  };
 
   const handleCluster = async () => {
     setProcessing(true);
 
     try {
       const request: ClusterRequest = {
-        intent: intent || undefined,
-        num_clusters: numClusters,
+        intents: selectedIntents.length > 0 ? selectedIntents : undefined,
         include_time: includeTime,
-        include_projects: includeProjects
+        include_projects: includeProjects,
       };
 
       const response = await clusterApi.createClusters(request);
       onClusterComplete(response);
-
     } catch (error) {
       console.error('聚类失败:', error);
       alert('聚类失败: ' + (error as Error).message);
@@ -51,13 +78,6 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
       setProcessing(false);
     }
   };
-
-  const sampleIntents = [
-    '整理我的学习资料',
-    '按项目类型分组',
-    '找出所有相关的文档',
-    '按时间顺序组织文件'
-  ];
 
   return (
     <div className="space-y-6">
@@ -67,59 +87,105 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
         <div>
           <h2 className="text-2xl font-bold text-gray-900">智能聚类</h2>
           <p className="text-sm text-gray-600 mt-1">
-            描述你的整理意图，AI将自动为你归类文件
+            可选择整理意图（多选/不选均可），AI 将自动按主题聚类
           </p>
         </div>
       </div>
 
-      {/* 意图输入 */}
+      {/* 已选意图 */}
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-2">
-          整理意图（可选）
+          已选意图
+          {selectedIntents.length === 0 && (
+            <span className="ml-2 text-xs text-gray-400 font-normal">
+              （不选 = 完全按主题自动聚类）
+            </span>
+          )}
         </label>
-        <textarea
-          value={intent}
-          onChange={(e) => setIntent(e.target.value)}
-          placeholder="例如：我想整理大模型相关的学习资料..."
-          rows={3}
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent resize-none"
-        />
-
-        {/* 示例意图 */}
-        <div className="mt-3">
-          <p className="text-xs text-gray-500 mb-2">快速选择：</p>
-          <div className="flex flex-wrap gap-2">
-            {sampleIntents.map((sample, idx) => (
+        <div className="flex flex-wrap gap-2 min-h-[40px] p-2 border border-dashed border-gray-300 rounded-lg bg-gray-50">
+          {selectedIntents.length === 0 && (
+            <span className="text-xs text-gray-400 self-center">
+              未选择任何意图，将完全按文件主题自动聚类
+            </span>
+          )}
+          {selectedIntents.map((it) => (
+            <span
+              key={it}
+              className="inline-flex items-center px-3 py-1 bg-purple-100 text-purple-700 rounded-full text-sm"
+            >
+              {it}
               <button
-                key={idx}
-                onClick={() => setIntent(sample)}
-                className="px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 rounded-full transition-colors"
+                type="button"
+                onClick={() => removeIntent(it)}
+                className="ml-1.5 hover:bg-purple-200 rounded-full p-0.5"
+                title="移除"
               >
-                {sample}
+                <X className="w-3 h-3" />
               </button>
-            ))}
-          </div>
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* 候选意图 chips */}
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-2">
+          常用意图（点击添加，可多选）
+        </label>
+        <div className="flex flex-wrap gap-2">
+          {SAMPLE_INTENTS.map((s) => {
+            const active = selectedIntents.includes(s);
+            return (
+              <button
+                key={s}
+                type="button"
+                onClick={() => toggleIntent(s)}
+                className={`px-3 py-1.5 text-sm rounded-full border transition-colors ${
+                  active
+                    ? 'bg-purple-600 text-white border-purple-600 hover:bg-purple-700'
+                    : 'bg-white text-gray-700 border-gray-300 hover:border-purple-400 hover:bg-purple-50'
+                }`}
+              >
+                {s}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 自定义意图 */}
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-2">
+          自定义意图
+        </label>
+        <div className="flex space-x-2">
+          <input
+            type="text"
+            value={customInput}
+            onChange={(e) => setCustomInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                addCustomIntent();
+              }
+            }}
+            placeholder="输入自定义意图后回车添加（如：大模型安全对齐论文）"
+            className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm"
+          />
+          <button
+            type="button"
+            onClick={addCustomIntent}
+            disabled={!customInput.trim()}
+            className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white rounded-lg flex items-center space-x-1 text-sm transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>添加</span>
+          </button>
         </div>
       </div>
 
       {/* 聚类设置 */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* 聚类数量 */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            聚类数量: {numClusters}
-          </label>
-          <input
-            type="range"
-            min="2"
-            max="15"
-            value={numClusters}
-            onChange={(e) => setNumClusters(parseInt(e.target.value))}
-            className="w-full"
-          />
-        </div>
-
-        {/* 时间因素 */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="flex items-center space-x-3">
           <input
             type="checkbox"
@@ -132,8 +198,6 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
             考虑文件创建时间
           </label>
         </div>
-
-        {/* 项目包结构 */}
         <div className="flex items-center space-x-3">
           <input
             type="checkbox"
@@ -146,6 +210,10 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
             保持项目包结构
           </label>
         </div>
+      </div>
+
+      <div className="text-xs text-gray-500 -mt-3">
+        💡 聚类数量由系统自动决定（基于轮廓系数），主题名由 LLM 根据文件内容提炼
       </div>
 
       {/* 开始聚类按钮 */}

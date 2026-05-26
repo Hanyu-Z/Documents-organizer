@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     ARK_API_KEY: str
     ARK_BASE_URL: str = "https://ark.cn-beijing.volces.com/api/v3"
     EMBEDDING_MODEL: str = "doubao-embedding-large-text-250515"
+    CHAT_MODEL: str = "doubao-1-5-pro-32k-250115"
 
     # 系统配置
     MAX_FILE_SIZE: int = 50 * 1024 * 1024  # 50MB
@@ -20,8 +21,8 @@ class Settings(BaseSettings):
 
     # 聚类配置
     DEFAULT_CLUSTERS: int = 5  # 默认聚类数量
-    TIME_WEIGHT: float = 0.2  # 时间相似度权重
-    SEMANTIC_WEIGHT: float = 0.8  # 语义相似度权重
+    TIME_WEIGHT: float = 0.1   # 时间相似度权重（仅作为辅助）
+    SEMANTIC_WEIGHT: float = 0.9  # 语义相似度权重（聚类主导因素）
 
     # 文件类型配置
     SUPPORTED_FORMATS: ClassVar[Set[str]] = {

@@ -140,6 +140,30 @@ export const systemApi = {
       '/api/native-picker'
     );
     return response.data;
+  },
+
+  /**
+   * 在系统默认应用中打开文件
+   */
+  openFile: async (path: string): Promise<{ success: boolean; path: string }> => {
+    const response = await apiClient.post<{ success: boolean; path: string }>(
+      '/api/open',
+      null,
+      { params: { path } }
+    );
+    return response.data;
+  },
+
+  /**
+   * 在文件管理器中显示并选中该文件
+   */
+  revealFile: async (path: string): Promise<{ success: boolean; path: string }> => {
+    const response = await apiClient.post<{ success: boolean; path: string }>(
+      '/api/reveal',
+      null,
+      { params: { path } }
+    );
+    return response.data;
   }
 };
 
