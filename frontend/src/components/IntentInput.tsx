@@ -26,12 +26,9 @@ interface IntentInputProps {
 const SAMPLE_INTENTS = [
   '整理资料文献',
   '整理项目文件',
-  '整理课程作业',
   '提取某主题相关资料',
   '归档学习笔记',
-  '梳理工作汇报材料',
   '整理实验与数据',
-  '收集会议与纪要',
 ];
 
 export default function IntentInput({ onClusterComplete }: IntentInputProps) {

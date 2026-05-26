@@ -115,7 +115,9 @@ export default function ClusterResults({
   onClusterRename,
   onClusterExport,
 }: ClusterResultsProps) {
-  const [collapsedClusters, setCollapsedClusters] = useState<Set<string>>(new Set());
+  const [collapsedClusters, setCollapsedClusters] = useState<Set<string>>(() => {
+    return new Set(clusters.map(c => c.id));
+  });
   const [editingCluster, setEditingCluster] = useState<string | null>(null);
   const [newClusterName, setNewClusterName] = useState('');
 
@@ -331,7 +333,37 @@ export default function ClusterResults({
               {/* 内容 */}
               {!collapsed && (
                 <div className="p-5 space-y-5 bg-slate-50/40 border-t border-white/50">
-                  {Object.entries(cluster.sub_categories)
+                  {cluster.name.startsWith('📁 项目：') ? (
+                    // 仅显示为单一的项目文件夹
+                    <div 
+                      className="group/file relative flex flex-col items-center text-center p-8 rounded-2xl bg-white border border-slate-200/60 hover:border-sky-300 hover:shadow-lg hover:-translate-y-1 transition-all cursor-pointer max-w-xs mx-auto"
+                      onClick={() => {
+                        const projectFile = cluster.files[0];
+                        if (projectFile && projectFile.project_path) {
+                          systemApi.openFile(projectFile.project_path);
+                        } else if (projectFile) {
+                          const dir = projectFile.path.substring(0, projectFile.path.lastIndexOf('/'));
+                          systemApi.openFile(dir);
+                        }
+                      }}
+                    >
+                      <div className="w-24 h-24 rounded-3xl bg-sky-50 flex items-center justify-center mb-5 group-hover/file:scale-105 transition-transform duration-300 shadow-sm border border-sky-100">
+                        <FolderSearch className="w-12 h-12 text-sky-500" strokeWidth={1.5} />
+                      </div>
+                      <div className="text-base font-bold text-slate-800">
+                        {displayName}
+                      </div>
+                      <div className="text-sm font-medium text-slate-500 mt-2">
+                        包含 {cluster.file_count} 个文件
+                      </div>
+                      <div className="text-xs text-slate-400 mt-1.5 px-4">
+                        点击直接在系统中打开该项目文件夹
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                    {/* 普通的按用途分类展示文件 */}
+                    {Object.entries(cluster.sub_categories)
                     .filter(([_, files]) => files && files.length > 0)
                     .map(([categoryKey, files]) => {
                       const cat = getCategoryTheme(categoryKey);
@@ -422,12 +454,14 @@ export default function ClusterResults({
                       );
                     })}
 
-                  {Object.values(cluster.sub_categories).every(
+                  {!cluster.name.startsWith('📁 项目：') && Object.values(cluster.sub_categories).every(
                     (files) => !files || files.length === 0
                   ) && (
                     <div className="text-center py-4 text-xs text-slate-400">
                       此聚类暂无可展示的子分类
                     </div>
+                  )}
+                  </>
                   )}
                 </div>
               )}

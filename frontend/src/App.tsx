@@ -44,6 +44,13 @@ function App() {
   const handleBack = () => {
     if (currentStep === 'clustering') {
       setCurrentStep('select')
+      setScanProgress({
+        status: 'idle',
+        message: '',
+        progress: 0,
+        totalFiles: 0,
+        processedFiles: 0
+      })
     } else if (currentStep === 'results') {
       setCurrentStep('clustering')
       setClusters([])

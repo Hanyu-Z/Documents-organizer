@@ -84,6 +84,8 @@ class FileScanner:
 
         if not os.path.isdir(root_path):
             raise ValueError(f"路径不是目录: {root_path}")
+            
+        self.current_root = root_path
 
         exclude_patterns = exclude_patterns or []
         total_files = 0
@@ -193,6 +195,12 @@ class FileScanner:
             parent = path.parent
             if parent == path:  # 到达根目录
                 break
+                
+            # 如果到达了本次扫描的根目录的直接子目录，且该子目录不等于扫描根目录本身，
+            # 将其视为一个独立的“项目”文件夹，从而让里面的文件可以直接聚在一类
+            if hasattr(self, 'current_root') and str(parent) == str(self.current_root):
+                return str(path)
+                
             path = parent
 
         return None

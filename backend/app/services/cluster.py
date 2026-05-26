@@ -6,6 +6,7 @@ import os
 import json
 import re
 from collections import Counter
+from pathlib import Path
 from sklearn.cluster import KMeans, DBSCAN
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics.pairwise import cosine_similarity
@@ -69,8 +70,19 @@ class ClusterService:
         all_clusters = []
 
         for project_name, project_files in project_groups.items():
+            # 如果是项目文件夹，则直接全部划为一个聚类，不再拆分
+            if project_name != "other" and include_projects:
+                labels = np.zeros(len(project_files))
+                clusters = self._create_clusters(project_files, labels, project_name)
+                for c in clusters:
+                    c.name = f"📁 项目：{project_name}"
+                    # 避免被后续的意图调整改掉名字
+                    c.keywords = ["项目源码", "工程目录"]
+                all_clusters.extend(clusters)
+                continue
+
             if len(project_files) < 2:  # 文件太少，单独成组
-                cluster = self._create_single_file_cluster(project_files[0], project_name)
+                cluster = self._create_single_file_cluster(project_files[0], "other")
                 all_clusters.append(cluster)
                 continue
 
@@ -100,8 +112,11 @@ class ClusterService:
 
             all_clusters.extend(clusters)
 
-        # 用 LLM 为聚类生成抽象主题名（覆盖启发式名称）
-        self._name_clusters_with_llm(all_clusters, intents)
+        # 只挑选非项目文件夹的普通聚类送去 LLM 命名
+        normal_clusters = [c for c in all_clusters if not c.name.startswith("📁 项目：")]
+        
+        # 用 LLM 为普通聚类生成抽象主题名（覆盖启发式名称）
+        self._name_clusters_with_llm(normal_clusters, intents)
 
         # 根据用户意图调整聚类（多意图融合为单向量）
         if intents:
@@ -413,10 +428,10 @@ class ClusterService:
             "你是文档组织助手。下面是若干个由聚类算法分出的文档组，"
             "每个文件给出了文件名、标题、摘要等信息。\n\n"
             "请基于**文件内容（标题、摘要、片段）**，为每一个聚类同时输出：\n"
-            "  · name：一个抽象的主题名称（4-12 个汉字，简洁概括，不要书名号/引号/emoji，"
+            "  · name：清晰说明该组文件所属的**具体业务主题或核心领域**（例如'大模型对齐与评测论文'、'2024年度清华大学课程资料'，4-15个汉字），必须具有极强的辨识度和内容指向性，严禁泛泛而谈（不能只写'项目文件'或'参考资料'），不要书名号/引号/emoji，"
             "**绝对不能直接用某个具体文件的标题或文件名**，不同聚类必须彼此区分）；\n"
-            "  · keywords：3-5 个高质量主题关键词（每个 2-6 个汉字，"
-            "**不要使用 v1/v2/final/PDF 之类的版本标识或扩展名**，关键词要能体现主题）。\n"
+            "  · keywords：3-5个完整的核心内容词语（每个2-8个字符），"
+            "**绝对不要出现无意义的单字母、一半的断词（如'a', 'Induction-'）或语言碎片，优先提取具有专业意义的业务名词，不要使用 v1/v2/final/PDF 之类的版本标识或扩展名**。\n"
             f"{intent_hint}\n"
             f"{chr(10).join(cluster_blocks)}\n\n"
             "请严格按以下 JSON 格式返回，clusters 数组长度必须等于聚类数量：\n"

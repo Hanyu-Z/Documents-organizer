@@ -33,30 +33,9 @@ export default function FolderSelector({
   const [pickingNative, setPickingNative] = useState(false);
   const [copyHint, setCopyHint] = useState<string | null>(null);
 
-  const copyToClipboard = async (text: string) => {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
   const applyPickedPath = async (path: string) => {
     setSelectedPath(path);
-    const ok = await copyToClipboard(path);
-    setCopyHint(ok ? `已选择并复制到剪贴板：${path}` : `已选择：${path}（剪贴板复制失败）`);
+    setCopyHint(`已成功选择路径：${path}`);
     setTimeout(() => setCopyHint(null), 3500);
   };
 
