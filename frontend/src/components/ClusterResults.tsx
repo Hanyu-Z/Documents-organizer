@@ -21,7 +21,6 @@ import {
   Files,
   Check,
   X,
-  Hash,
 } from 'lucide-react';
 import type { ClusterInfo, FileInfo } from '../types';
 import { clusterApi, systemApi } from '../services/api';
@@ -34,23 +33,44 @@ interface ClusterResultsProps {
 
 // 柔和的莫兰迪 / 马卡龙系配色，循环使用
 const CLUSTER_THEMES = [
-  { accent: 'from-sky-400 to-blue-400', soft: 'from-sky-50 to-blue-50/40', ring: 'ring-sky-200/60', text: 'text-sky-700' },
-  { accent: 'from-violet-400 to-purple-400', soft: 'from-violet-50 to-purple-50/40', ring: 'ring-violet-200/60', text: 'text-violet-700' },
-  { accent: 'from-emerald-400 to-teal-400', soft: 'from-emerald-50 to-teal-50/40', ring: 'ring-emerald-200/60', text: 'text-emerald-700' },
-  { accent: 'from-amber-400 to-orange-400', soft: 'from-amber-50 to-orange-50/40', ring: 'ring-amber-200/60', text: 'text-amber-700' },
-  { accent: 'from-rose-400 to-pink-400', soft: 'from-rose-50 to-pink-50/40', ring: 'ring-rose-200/60', text: 'text-rose-700' },
-  { accent: 'from-cyan-400 to-teal-400', soft: 'from-cyan-50 to-teal-50/40', ring: 'ring-cyan-200/60', text: 'text-cyan-700' },
+  { accent: 'from-sky-400 to-blue-400', soft: 'from-sky-50 to-blue-50/40', ring: 'ring-sky-200/60', text: 'text-sky-700', bg: 'bg-sky-50' },
+  { accent: 'from-violet-400 to-purple-400', soft: 'from-violet-50 to-purple-50/40', ring: 'ring-violet-200/60', text: 'text-violet-700', bg: 'bg-violet-50' },
+  { accent: 'from-emerald-400 to-teal-400', soft: 'from-emerald-50 to-teal-50/40', ring: 'ring-emerald-200/60', text: 'text-emerald-700', bg: 'bg-emerald-50' },
+  { accent: 'from-amber-400 to-orange-400', soft: 'from-amber-50 to-orange-50/40', ring: 'ring-amber-200/60', text: 'text-amber-700', bg: 'bg-amber-50' },
+  { accent: 'from-rose-400 to-pink-400', soft: 'from-rose-50 to-pink-50/40', ring: 'ring-rose-200/60', text: 'text-rose-700', bg: 'bg-rose-50' },
+  { accent: 'from-cyan-400 to-teal-400', soft: 'from-cyan-50 to-teal-50/40', ring: 'ring-cyan-200/60', text: 'text-cyan-700', bg: 'bg-cyan-50' },
 ];
 
-const CATEGORY_THEMES: Record<
-  string,
-  { name: string; icon: string; chip: string; soft: string }
-> = {
-  reference: { name: '参考', icon: '📚', chip: 'bg-sky-100 text-sky-700', soft: 'bg-sky-50/60' },
-  material: { name: '资料', icon: '📄', chip: 'bg-emerald-100 text-emerald-700', soft: 'bg-emerald-50/60' },
-  executable: { name: '执行', icon: '⚡', chip: 'bg-amber-100 text-amber-700', soft: 'bg-amber-50/60' },
-  test: { name: '测试', icon: '🧪', chip: 'bg-violet-100 text-violet-700', soft: 'bg-violet-50/60' },
-};
+const CATEGORY_COLORS = [
+  { icon: '📁', chip: 'bg-cyan-100 text-cyan-700', soft: 'bg-cyan-50/80', border: 'border-cyan-200/60' },
+  { icon: '🗂️', chip: 'bg-indigo-100 text-indigo-700', soft: 'bg-indigo-50/80', border: 'border-indigo-200/60' },
+  { icon: '📑', chip: 'bg-fuchsia-100 text-fuchsia-700', soft: 'bg-fuchsia-50/80', border: 'border-fuchsia-200/60' },
+  { icon: '📦', chip: 'bg-rose-100 text-rose-700', soft: 'bg-rose-50/80', border: 'border-rose-200/60' },
+  { icon: '🏷️', chip: 'bg-orange-100 text-orange-700', soft: 'bg-orange-50/80', border: 'border-orange-200/60' },
+  { icon: '🧩', chip: 'bg-lime-100 text-lime-700', soft: 'bg-lime-50/80', border: 'border-lime-200/60' },
+  { icon: '✨', chip: 'bg-teal-100 text-teal-700', soft: 'bg-teal-50/80', border: 'border-teal-200/60' },
+];
+
+function getCategoryTheme(categoryKey: string) {
+  const knownThemes: Record<string, any> = {
+    reference: { name: '参考', icon: '📚', chip: 'bg-sky-100 text-sky-700', soft: 'bg-sky-50/80', border: 'border-sky-200/60' },
+    material: { name: '资料', icon: '📄', chip: 'bg-emerald-100 text-emerald-700', soft: 'bg-emerald-50/80', border: 'border-emerald-200/60' },
+    executable: { name: '执行', icon: '⚡', chip: 'bg-amber-100 text-amber-700', soft: 'bg-amber-50/80', border: 'border-amber-200/60' },
+    test: { name: '测试', icon: '🧪', chip: 'bg-violet-100 text-violet-700', soft: 'bg-violet-50/80', border: 'border-violet-200/60' },
+  };
+
+  if (knownThemes[categoryKey]) return knownThemes[categoryKey];
+
+  let hash = 0;
+  for (let i = 0; i < categoryKey.length; i++) {
+    hash = categoryKey.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % CATEGORY_COLORS.length;
+  const color = CATEGORY_COLORS[index];
+  
+  const formattedName = categoryKey.charAt(0).toUpperCase() + categoryKey.slice(1);
+  return { ...color, name: formattedName };
+}
 
 // 按扩展名 → 友好图标 & 配色
 function getFileVisual(file: FileInfo) {
@@ -294,13 +314,13 @@ export default function ClusterResults({
 
                 {/* 关键词 */}
                 {cluster.keywords && cluster.keywords.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
+                  <div className="mt-3 flex flex-wrap gap-2">
                     {cluster.keywords.slice(0, 6).map((kw, idx) => (
                       <span
                         key={idx}
-                        className={`inline-flex items-center px-2.5 py-0.5 text-xs rounded-full bg-white/80 border border-white ${theme.text} shadow-sm`}
+                        className={`inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-lg bg-white/50 backdrop-blur-sm ${theme.text} transition-colors hover:bg-white/70`}
                       >
-                        <Hash className="w-3 h-3 mr-0.5 opacity-60" />
+                        <span className="opacity-50 mr-1">#</span>
                         {kw}
                       </span>
                     ))}
@@ -310,57 +330,52 @@ export default function ClusterResults({
 
               {/* 内容 */}
               {!collapsed && (
-                <div className="p-5 space-y-4 bg-slate-50/30">
+                <div className="p-5 space-y-5 bg-slate-50/40 border-t border-white/50">
                   {Object.entries(cluster.sub_categories)
                     .filter(([_, files]) => files && files.length > 0)
                     .map(([categoryKey, files]) => {
-                      const cat = CATEGORY_THEMES[categoryKey] || {
-                        name: categoryKey,
-                        icon: '📁',
-                        chip: 'bg-slate-100 text-slate-700',
-                        soft: 'bg-slate-50/60',
-                      };
+                      const cat = getCategoryTheme(categoryKey);
 
                       return (
                         <section
                           key={categoryKey}
-                          className={`rounded-2xl border border-slate-200/80 ${cat.soft} overflow-hidden`}
+                          className={`rounded-2xl border ${cat.border} ${cat.soft} p-1.5 backdrop-blur-sm shadow-sm transition-shadow hover:shadow-md`}
                         >
                           {/* 子分类头部 */}
-                          <div className="px-4 py-2.5 flex items-center justify-between border-b border-slate-200/60 bg-white/60 backdrop-blur-sm">
-                            <div className="flex items-center space-x-2">
-                              <span className="text-base">{cat.icon}</span>
-                              <span className="text-sm font-semibold text-slate-700">
+                          <div className="px-4 py-3 flex items-center justify-between bg-white/60 rounded-xl mb-2">
+                            <div className="flex items-center space-x-2.5">
+                              <span className="text-lg">{cat.icon}</span>
+                              <span className="text-sm font-bold text-slate-700 tracking-wide">
                                 {cat.name}
                               </span>
                             </div>
                             <span
-                              className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${cat.chip}`}
+                              className={`text-xs font-bold px-2.5 py-1 rounded-lg ${cat.chip}`}
                             >
                               {files?.length || 0}
                             </span>
                           </div>
 
                           {/* 文件图标网格 */}
-                          <div className="p-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                            {files?.map((file, idx) => {
+                          <div className="p-2.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                            {files?.map((file: FileInfo, idx: number) => {
                               const v = getFileVisual(file);
                               return (
                                 <div
                                   key={idx}
-                                  className="group/file relative flex flex-col items-center text-center p-3 rounded-xl bg-white border border-slate-200/60 hover:border-slate-300 hover:shadow-sm transition-all cursor-pointer"
+                                  className="group/file relative flex flex-col items-center text-center p-4 rounded-xl bg-white border border-slate-200/50 hover:border-slate-300 hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer"
                                   onClick={() => handleOpenFile(file)}
                                   title={`${file.name}\n${file.path}\n点击打开`}
                                 >
                                   {/* 图标 */}
                                   <div
-                                    className={`w-12 h-12 rounded-xl ${v.bg} flex items-center justify-center mb-2`}
+                                    className={`w-14 h-14 rounded-2xl ${v.bg} flex items-center justify-center mb-3 group-hover/file:scale-105 transition-transform duration-300`}
                                   >
-                                    <v.Icon className={`w-6 h-6 ${v.color}`} strokeWidth={1.6} />
+                                    <v.Icon className={`w-7 h-7 ${v.color}`} strokeWidth={1.8} />
                                   </div>
                                   {/* 文件名（两行截断） */}
                                   <div
-                                    className="text-xs font-medium text-slate-700 leading-tight w-full overflow-hidden"
+                                    className="text-xs font-semibold text-slate-700 leading-tight w-full overflow-hidden px-1"
                                     style={{
                                       display: '-webkit-box',
                                       WebkitLineClamp: 2,
@@ -370,22 +385,22 @@ export default function ClusterResults({
                                   >
                                     {file.name}
                                   </div>
-                                  <div className="text-[10px] text-slate-400 mt-1">
+                                  <div className="text-[10px] text-slate-400 mt-1.5 font-medium">
                                     {formatFileSize(file.size)}
                                   </div>
 
                                   {/* hover 浮动操作 */}
-                                  <div className="absolute top-1 right-1 flex space-x-0.5 opacity-0 group-hover/file:opacity-100 transition-opacity">
+                                  <div className="absolute top-1.5 right-1.5 flex space-x-1 opacity-0 group-hover/file:opacity-100 transition-opacity">
                                     <button
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         handleOpenFile(file);
                                       }}
-                                      className="p-1 rounded-md bg-white shadow-sm border border-slate-200 hover:bg-slate-50"
+                                      className="p-1.5 rounded-lg bg-white/90 backdrop-blur-sm shadow-sm border border-slate-200 hover:bg-slate-50 transition-colors"
                                       title="用默认应用打开"
                                     >
-                                      <ExternalLink className="w-3 h-3 text-slate-500" />
+                                      <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
                                     </button>
                                     <button
                                       type="button"
@@ -393,10 +408,10 @@ export default function ClusterResults({
                                         e.stopPropagation();
                                         handleRevealFile(file);
                                       }}
-                                      className="p-1 rounded-md bg-white shadow-sm border border-slate-200 hover:bg-slate-50"
+                                      className="p-1.5 rounded-lg bg-white/90 backdrop-blur-sm shadow-sm border border-slate-200 hover:bg-slate-50 transition-colors"
                                       title="在 Finder 中显示"
                                     >
-                                      <FolderSearch className="w-3 h-3 text-slate-500" />
+                                      <FolderSearch className="w-3.5 h-3.5 text-slate-500" />
                                     </button>
                                   </div>
                                 </div>

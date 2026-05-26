@@ -54,7 +54,7 @@ function App() {
     <div className="min-h-screen bg-gradient-to-br from-sky-50 via-slate-50 to-violet-50">
       {/* 头部 */}
       <header className="bg-white/70 backdrop-blur-md border-b border-slate-200/60 sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-6 lg:px-10 py-5">
+        <div className="max-w-7xl mx-auto px-8 md:px-12 lg:px-20 py-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-3">
               <div className="w-10 h-10 bg-gradient-to-br from-sky-500 to-violet-500 rounded-2xl flex items-center justify-center shadow-sm">
@@ -83,7 +83,7 @@ function App() {
       </header>
 
       {/* 主要内容 */}
-      <main className="max-w-6xl mx-auto px-6 lg:px-10 py-10">
+      <main className="max-w-7xl mx-auto px-8 md:px-12 lg:px-20 py-10">
         {currentStep === 'results' ? (
           <div className="space-y-8">
             <ClusterResults clusters={clusters} />
@@ -153,7 +153,7 @@ function App() {
 
       {/* 页脚 */}
       <footer className="border-t border-slate-200/60 mt-12 bg-white/40 backdrop-blur-sm">
-        <div className="max-w-6xl mx-auto px-6 lg:px-10 py-6">
+        <div className="max-w-7xl mx-auto px-8 md:px-12 lg:px-20 py-6">
           <div className="text-center text-xs text-slate-500">
             <p>清华大学全球创新学院（GIX）- 大模型与生成式人工智能课程项目</p>
             <p className="mt-1">© 2026 智能文档聚类系统</p>

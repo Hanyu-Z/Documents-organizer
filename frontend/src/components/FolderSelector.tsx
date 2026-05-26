@@ -118,7 +118,14 @@ export default function FolderSelector({
       const pollProgress = setInterval(async () => {
         try {
           const progress = await scanApi.getProgress();
-          onProgress(progress);
+          onProgress({
+            status: progress.status,
+            message: progress.message,
+            progress: progress.progress,
+            totalFiles: progress.total_files,
+            processedFiles: progress.processed_files,
+            currentFile: progress.current_file
+          });
 
           if (progress.status === 'completed') {
             clearInterval(pollProgress);

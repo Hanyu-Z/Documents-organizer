@@ -3,21 +3,23 @@
  */
 
 // 文件类型
-export enum FileType {
-  DOCUMENT = "document",
-  CODE = "code",
-  DATA = "data",
-  IMAGE = "image",
-  OTHER = "other"
-}
+export const FileType = {
+  DOCUMENT: "document",
+  CODE: "code",
+  DATA: "data",
+  IMAGE: "image",
+  OTHER: "other"
+} as const;
+export type FileType = typeof FileType[keyof typeof FileType];
 
 // 用途类型
-export enum UsageType {
-  REFERENCE = "reference",    // 参考文件
-  MATERIAL = "material",      // 资料文件
-  EXECUTABLE = "executable",  // 执行文件
-  TEST = "test"              // 测试文件
-}
+export const UsageType = {
+  REFERENCE: "reference",    // 参考文件
+  MATERIAL: "material",      // 资料文件
+  EXECUTABLE: "executable",  // 执行文件
+  TEST: "test"              // 测试文件
+} as const;
+export type UsageType = typeof UsageType[keyof typeof UsageType];
 
 // 文件信息
 export interface FileInfo {
