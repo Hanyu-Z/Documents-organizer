@@ -51,32 +51,24 @@ class ContentExtractor:
     @staticmethod
     def extract_description(file_path: str, content: str = None) -> Optional[str]:
         """
-        从文件中提取描述或简介
-
-        Args:
-            file_path: 文件路径
-            content: 文件内容
-
-        Returns:
-            描述字符串
+        Extract description or summary from file content in English.
         """
         if not content:
             return None
 
         lines = content.split('\n')
 
-        # 查找可能的描述部分
+        # Keywords for identifying summaries in English academic/technical docs
+        summary_keywords = ['abstract', 'summary', 'introduction', 'description', 'highlights', 'goals', 'overview']
+        
         for i, line in enumerate(lines[:20]):
-            line = line.strip()
-            # 跳过标题
+            line = line.strip().lower()
             if line.startswith('#'):
-                continue
-            # 查找包含关键词的行
-            if any(keyword in line.lower() for keyword in
-                   ['摘要', 'abstract', '简介', 'introduction', '概述', 'description']):
-                # 返回后续几行
+                line = line.lstrip('#').strip()
+            
+            if any(keyword in line for keyword in summary_keywords):
                 desc_lines = []
-                for j in range(i + 1, min(i + 4, len(lines))):
+                for j in range(i + 1, min(i + 6, len(lines))):
                     desc_line = lines[j].strip()
                     if desc_line and not desc_line.startswith('#'):
                         desc_lines.append(desc_line)
@@ -85,7 +77,6 @@ class ContentExtractor:
                 if desc_lines:
                     return ' '.join(desc_lines)
 
-        # 如果没找到，返回前几行非空内容
         first_lines = [line.strip() for line in lines[:5] if line.strip() and not line.startswith('#')]
         if first_lines:
             return ' '.join(first_lines)[:200]
@@ -205,11 +196,22 @@ class EmbeddingService:
     """向量化服务"""
 
     def __init__(self):
-        self.client = OpenAI(
-            api_key=settings.ARK_API_KEY,
-            base_url=settings.ARK_BASE_URL
-        )
-        self.model = settings.EMBEDDING_MODEL
+        self.provider = settings.LLM_PROVIDER.lower()
+        if self.provider == "gemini":
+            self.client = OpenAI(
+                api_key=settings.GEMINI_API_KEY,
+                base_url=settings.GEMINI_BASE_URL
+            )
+            self.model = settings.GEMINI_EMBEDDING_MODEL
+            logger.info("Initialized EmbeddingService with Gemini Provider")
+        else:
+            self.client = OpenAI(
+                api_key=settings.ARK_API_KEY,
+                base_url=settings.ARK_BASE_URL
+            )
+            self.model = settings.ARK_EMBEDDING_MODEL
+            logger.info("Initialized EmbeddingService with Volcengine Provider")
+            
         self.batch_size = settings.BATCH_SIZE
 
     def create_embedding(self, text: str) -> List[float]:
@@ -265,75 +267,45 @@ class EmbeddingService:
 
     def create_file_embedding(self, file_info: FileInfo) -> FileInfo:
         """
-        为文件创建向量
-
-        Args:
-            file_info: 文件信息对象
-
-        Returns:
-            更新后的文件信息对象
+        Create embedding for a file using raw semantic content.
         """
-        # 构建用于向量化的文本
         text_parts = []
-
-        # 文件名（权重最高）
-        text_parts.append(f"文件名: {file_info.name}")
-
-        # 标题
+        text_parts.append(file_info.name)
         if file_info.title:
-            text_parts.append(f"标题: {file_info.title}")
-
-        # 描述
+            text_parts.append(file_info.title)
         if file_info.description:
-            text_parts.append(f"描述: {file_info.description}")
-
-        # 内容预览
+            # Boost weight by repeating
+            text_parts.append(f"{file_info.description} {file_info.description}")
         if file_info.content_preview:
-            text_parts.append(f"内容: {file_info.content_preview}")
-
-        # 文件类型
-        text_parts.append(f"类型: {file_info.file_type.value}")
-
-        # 组合文本
+            text_parts.append(file_info.content_preview)
+        
         combined_text = " ".join(text_parts)
-
-        # 创建向量
         embedding = self.create_embedding(combined_text)
         file_info.embedding = embedding
-
         return file_info
 
     def create_file_embeddings_batch(self, file_infos: List[FileInfo]) -> List[FileInfo]:
         """
-        批量为文件创建向量
-
-        Args:
-            file_infos: 文件信息列表
-
-        Returns:
-            更新后的文件信息列表
+        Create embeddings for multiple files using raw semantic content.
         """
-        # 构建文本列表
         texts = []
         for file_info in file_infos:
             text_parts = []
-
-            text_parts.append(f"文件名: {file_info.name}")
+            text_parts.append(file_info.name)
             if file_info.title:
-                text_parts.append(f"标题: {file_info.title}")
+                text_parts.append(file_info.title)
             if file_info.description:
-                text_parts.append(f"描述: {file_info.description}")
+                # Weight description higher
+                text_parts.append(f"{file_info.description} {file_info.description}")
             if file_info.content_preview:
-                text_parts.append(f"内容: {file_info.content_preview}")
-            text_parts.append(f"类型: {file_info.file_type.value}")
-
+                # Weight content higher
+                text_parts.append(file_info.content_preview)
+            
             combined_text = " ".join(text_parts)
             texts.append(combined_text)
 
-        # 批量创建向量
         embeddings = self.create_embeddings_batch(texts)
 
-        # 更新文件信息
         for file_info, embedding in zip(file_infos, embeddings):
             file_info.embedding = embedding
 

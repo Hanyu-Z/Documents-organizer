@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { ArrowUp, Folder, Loader2, X, Home, HardDrive, Check } from 'lucide-react';
 import { systemApi } from '../services/api';
 import type { BrowseResponse } from '../types';
+import { useTranslation } from '../i18n'
 
 interface FolderBrowserProps {
   initialPath?: string;
@@ -14,14 +15,15 @@ interface FolderBrowserProps {
 }
 
 const QUICK_JUMPS = [
-  { label: '根目录', path: '/', icon: HardDrive },
-  { label: '主目录', path: '~', icon: Home },
+  { label: 'root', path: '/', icon: HardDrive },
+  { label: 'user_home', path: '~', icon: Home },
   { label: '/Users', path: '/Users', icon: Folder },
   { label: '/Applications', path: '/Applications', icon: Folder },
   { label: '/Volumes', path: '/Volumes', icon: HardDrive },
 ];
 
 export default function FolderBrowser({ initialPath, onSelect, onClose }: FolderBrowserProps) {
+  const { t } = useTranslation()
   const [data, setData] = useState<BrowseResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +72,7 @@ export default function FolderBrowser({ initialPath, onSelect, onClose }: Folder
   const handleConfirm = async () => {
     if (!data) return;
     const ok = await copyToClipboard(data.path);
-    setCopyHint(ok ? `已复制到剪贴板: ${data.path}` : `选择: ${data.path}（复制失败）`);
+    setCopyHint(ok ? t('copy_success', { path: data.path }) : t('copy_failed', { path: data.path }));
     onSelect(data.path);
   };
 
@@ -87,7 +89,7 @@ export default function FolderBrowser({ initialPath, onSelect, onClose }: Folder
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
           <div className="flex items-center space-x-2">
             <Folder className="w-5 h-5 text-blue-600" />
-            <h3 className="font-semibold text-gray-900">选择文件夹</h3>
+            <h3 className="font-semibold text-gray-900">{t('select_folder')}</h3>
           </div>
           <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
             <X className="w-5 h-5 text-gray-500" />
@@ -106,7 +108,7 @@ export default function FolderBrowser({ initialPath, onSelect, onClose }: Folder
                 title={q.path}
               >
                 <Icon className="w-3.5 h-3.5 text-gray-600" />
-                <span className="text-gray-700">{q.label}</span>
+                <span className="text-gray-700">{t(q.label as string)}</span>
               </button>
             );
           })}
@@ -118,7 +120,7 @@ export default function FolderBrowser({ initialPath, onSelect, onClose }: Folder
             onClick={() => data?.parent && load(data.parent)}
             disabled={!data?.parent}
             className="p-1.5 rounded hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
-            title="上级目录"
+            title={t('parent_directory')}
           >
             <ArrowUp className="w-4 h-4 text-gray-700" />
           </button>
@@ -136,7 +138,7 @@ export default function FolderBrowser({ initialPath, onSelect, onClose }: Folder
             onClick={() => load(manualPath)}
             className="px-3 py-1.5 text-xs text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors flex-shrink-0"
           >
-            跳转
+            {t('go')}
           </button>
         </div>
 
@@ -145,7 +147,7 @@ export default function FolderBrowser({ initialPath, onSelect, onClose }: Folder
           {loading && (
             <div className="flex items-center justify-center py-12 text-gray-500">
               <Loader2 className="w-5 h-5 animate-spin mr-2" />
-              加载中...
+              {t('loading')}
             </div>
           )}
           {error && (
@@ -155,7 +157,7 @@ export default function FolderBrowser({ initialPath, onSelect, onClose }: Folder
           )}
           {!loading && !error && data && data.dirs.length === 0 && (
             <div className="text-center py-12 text-sm text-gray-500">
-              此目录下没有可访问的子文件夹
+              {t('no_subfolders')}
             </div>
           )}
           {!loading && !error && data && data.dirs.length > 0 && (
@@ -189,14 +191,14 @@ export default function FolderBrowser({ initialPath, onSelect, onClose }: Folder
             onClick={onClose}
             className="px-4 py-2 text-sm text-gray-700 hover:bg-gray-200 rounded-lg transition-colors"
           >
-            取消
+            {t('cancel')}
           </button>
           <button
             onClick={handleConfirm}
             disabled={!data}
             className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed rounded-lg transition-colors"
           >
-            选择并复制路径
+            {t('select_copy_path')}
           </button>
         </div>
       </div>

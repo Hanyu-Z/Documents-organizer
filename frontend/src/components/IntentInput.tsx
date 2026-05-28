@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { Sparkles, Loader2, X, Plus } from 'lucide-react';
 import { clusterApi } from '../services/api';
+import { useTranslation } from '../i18n'
 
 interface ClusterRequest {
   intents?: string[];
@@ -23,17 +24,25 @@ interface IntentInputProps {
   onClusterComplete: (response: ClusterResponse) => void;
 }
 
-const SAMPLE_INTENTS = [
-  '整理资料文献',
-  '整理项目文件',
-  '提取某主题相关资料',
-  '归档学习笔记',
-  '整理实验与数据',
-];
-
 export default function IntentInput({ onClusterComplete }: IntentInputProps) {
+  const { t, locale } = useTranslation()
   const [selectedIntents, setSelectedIntents] = useState<string[]>([]);
   const [customInput, setCustomInput] = useState('');
+  const sampleIntents = locale === 'zh'
+    ? [
+        '整理资料文献',
+        '整理项目文件',
+        '提取某主题相关资料',
+        '归档学习笔记',
+        '整理实验与数据',
+      ]
+    : [
+        'Organize reference materials',
+        'Organize project files',
+        'Extract topic-related resources',
+        'Archive study notes',
+        'Organize experiment and data files',
+      ];
   const [includeTime, setIncludeTime] = useState(true);
   const [includeProjects, setIncludeProjects] = useState(true);
   const [processing, setProcessing] = useState(false);
@@ -69,8 +78,8 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
       const response = await clusterApi.createClusters(request);
       onClusterComplete(response);
     } catch (error) {
-      console.error('聚类失败:', error);
-      alert('聚类失败: ' + (error as Error).message);
+      console.error(t('cluster_failed') + ':', error);
+      alert(t('cluster_failed') + ': ' + (error as Error).message);
     } finally {
       setProcessing(false);
     }
@@ -82,27 +91,23 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
       <div className="flex items-center space-x-3">
         <Sparkles className="w-8 h-8 text-purple-600" />
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">智能聚类</h2>
-          <p className="text-sm text-gray-600 mt-1">
-            可选择整理意图（多选/不选均可），AI 将自动按主题聚类
-          </p>
+          <h2 className="text-2xl font-bold text-gray-900">{t('cluster_title')}</h2>
+          <p className="text-sm text-gray-600 mt-1">{t('cluster_sub')}</p>
         </div>
       </div>
 
       {/* 已选意图 */}
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-2">
-          已选意图
+          {t('selected_intents_label')}
           {selectedIntents.length === 0 && (
-            <span className="ml-2 text-xs text-gray-400 font-normal">
-              （不选 = 完全按主题自动聚类）
-            </span>
+            <span className="ml-2 text-xs text-gray-400 font-normal">{t('picking')}</span>
           )}
         </label>
         <div className="flex flex-wrap gap-2 min-h-[40px] p-2 border border-dashed border-gray-300 rounded-lg bg-gray-50">
           {selectedIntents.length === 0 && (
             <span className="text-xs text-gray-400 self-center">
-              未选择任何意图，将完全按文件主题自动聚类
+              {t('intent_none_selected')}
             </span>
           )}
           {selectedIntents.map((it) => (
@@ -126,11 +131,9 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
 
       {/* 候选意图 chips */}
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-2">
-          常用意图（点击添加，可多选）
-        </label>
+        <label className="block text-sm font-medium text-gray-700 mb-2">{t('intent_suggestions')}</label>
         <div className="flex flex-wrap gap-2">
-          {SAMPLE_INTENTS.map((s) => {
+          {sampleIntents.map((s) => {
             const active = selectedIntents.includes(s);
             return (
               <button
@@ -152,9 +155,7 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
 
       {/* 自定义意图 */}
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-2">
-          自定义意图
-        </label>
+        <label className="block text-sm font-medium text-gray-700 mb-2">{t('add')}</label>
         <div className="flex space-x-2">
           <input
             type="text"
@@ -166,7 +167,7 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
                 addCustomIntent();
               }
             }}
-            placeholder="输入自定义意图后回车添加（如：大模型安全对齐论文）"
+            placeholder={t('picking')}
             className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm"
           />
           <button
@@ -176,7 +177,7 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
             className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white rounded-lg flex items-center space-x-1 text-sm transition-colors"
           >
             <Plus className="w-4 h-4" />
-            <span>添加</span>
+            <span>{t('add')}</span>
           </button>
         </div>
       </div>
@@ -192,7 +193,7 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
             className="w-4 h-4 text-purple-600 focus:ring-purple-500 border-gray-300 rounded"
           />
           <label htmlFor="includeTime" className="text-sm text-gray-700">
-            考虑文件创建时间
+            {t('include_time')}
           </label>
         </div>
         <div className="flex items-center space-x-3">
@@ -204,13 +205,13 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
             className="w-4 h-4 text-purple-600 focus:ring-purple-500 border-gray-300 rounded"
           />
           <label htmlFor="includeProjects" className="text-sm text-gray-700">
-            保持项目包结构
+            {t('include_projects')}
           </label>
         </div>
       </div>
 
       <div className="text-xs text-gray-500 -mt-3">
-        💡 聚类数量由系统自动决定（基于轮廓系数），主题名由 LLM 根据文件内容提炼
+        💡 {t('subtitle')}
       </div>
 
       {/* 开始聚类按钮 */}
@@ -226,12 +227,12 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
         {processing ? (
           <>
             <Loader2 className="w-5 h-5 animate-spin" />
-            <span>正在聚类...</span>
+            <span>{t('clustering')}</span>
           </>
         ) : (
           <>
             <Sparkles className="w-5 h-5" />
-            <span>开始智能聚类</span>
+            <span>{t('start_cluster')}</span>
           </>
         )}
       </button>
@@ -242,10 +243,8 @@ export default function IntentInput({ onClusterComplete }: IntentInputProps) {
           <div className="flex items-start space-x-3">
             <Loader2 className="w-5 h-5 text-blue-600 animate-spin mt-0.5" />
             <div>
-              <p className="text-sm font-medium text-blue-900">正在处理文件</p>
-              <p className="text-xs text-blue-700 mt-1">
-                这可能需要几分钟时间，请稍候...
-              </p>
+              <p className="text-sm font-medium text-blue-900">{t('clustering')}</p>
+              <p className="text-xs text-blue-700 mt-1">{t('scanning')}</p>
             </div>
           </div>
         </div>

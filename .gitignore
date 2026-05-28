@@ -1,0 +1,19 @@
+# Local environment files
+backend/.env
+backend/.env.local
+
+# Keep these templates committed
+!backend/.env.example
+
+# Optional frontend env files
+frontend/.env
+frontend/.env.local
+
+# Keep these templates committed
+!frontend/.env.example
+
+# Python virtual environments
+backend/venv/
+
+# Node modules
+frontend/node_modules/

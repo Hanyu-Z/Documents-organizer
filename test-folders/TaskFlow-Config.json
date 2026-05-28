@@ -1,0 +1,14 @@
+{
+  "project": "TaskFlow",
+  "version": "1.2.4",
+  "environment": "production",
+  "database": {
+    "host": "db.taskflow.internal",
+    "port": 5432,
+    "max_connections": 100
+  },
+  "cache": {
+    "provider": "redis",
+    "ttl": 3600
+  }
+}

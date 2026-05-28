@@ -91,9 +91,16 @@ class FileScanner:
         total_files = 0
         processed_files = 0
 
-        # 首先统计总文件数
-        for _ in self._walk_directory(root_path, recursive, max_depth):
+        # 首先统计总文件数，同时向外报告正在计数
+        logger.info(f"正在统计 {root_path} 中的文件数...")
+        for file_path in self._walk_directory(root_path, recursive, max_depth):
             total_files += 1
+            if progress_callback and total_files % 10 == 0:
+                progress_callback(0, f"正在统计文件... 已找到 {total_files} 个", 0, total_files)
+
+        logger.info(f"统计完成，共计 {total_files} 个支持的文件")
+        if progress_callback:
+            progress_callback(0, f"统计完成，准备开始扫描 {total_files} 个文件", 0, total_files)
 
         # 扫描并生成文件信息
         for file_path in self._walk_directory(root_path, recursive, max_depth):
@@ -187,20 +194,25 @@ class FileScanner:
     def _find_project_root(self, file_path: str) -> Optional[str]:
         """查找文件所在项目的根目录"""
         path = Path(file_path).parent
+        
+        # 获取当前扫描的根目录
+        scan_root = getattr(self, 'current_root', None)
+        if scan_root:
+            scan_root = Path(scan_root)
 
         # 向上查找项目标记
         for _ in range(5):  # 最多向上查找5层
             if self.is_project_folder(str(path)):
                 return str(path)
+                
+            # 关键修复：防止越界扫描！如果已经到达了用户选择的扫描根目录，就不应该再往上找了
+            if scan_root and path == scan_root:
+                break
+                
             parent = path.parent
             if parent == path:  # 到达根目录
                 break
-                
-            # 如果到达了本次扫描的根目录的直接子目录，且该子目录不等于扫描根目录本身，
-            # 将其视为一个独立的“项目”文件夹，从而让里面的文件可以直接聚在一类
-            if hasattr(self, 'current_root') and str(parent) == str(self.current_root):
-                return str(path)
-                
+            
             path = parent
 
         return None

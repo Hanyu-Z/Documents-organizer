@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, UploadFile, File, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from contextlib import asynccontextmanager
 import logging
 
@@ -34,6 +35,7 @@ scan_progress = {
 }
 
 scanned_files = []
+current_clusters = []
 
 
 @asynccontextmanager
@@ -165,51 +167,69 @@ async def reveal_in_folder(path: str):
 async def native_folder_picker():
     """
     调起本机原生「选择文件夹」对话框，返回用户选定的绝对路径。
-    macOS 使用 osascript 调用 Finder 的 choose folder 弹窗（即 Chrome
-    下载位置使用的同一个系统对话框）。
-
-    Returns:
-        { "canceled": bool, "path": str | None }
     """
     system = platform.system()
-    if system != "Darwin":
+    
+    if system == "Darwin":
+        # macOS 使用 osascript
+        script = (
+            'tell application "System Events" to activate\n'
+            'set chosenFolder to choose folder with prompt "请选择要扫描的文件夹"\n'
+            'return POSIX path of chosenFolder'
+        )
+
+        try:
+            result = await asyncio.to_thread(
+                subprocess.run,
+                ["osascript", "-e", script],
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+        except subprocess.TimeoutExpired:
+            raise HTTPException(status_code=408, detail="选择超时")
+        except FileNotFoundError:
+            raise HTTPException(status_code=500, detail="找不到 osascript 命令")
+
+        if result.returncode != 0:
+            stderr = (result.stderr or "").strip()
+            if "User canceled" in stderr or "-128" in stderr:
+                return {"canceled": True, "path": None}
+            raise HTTPException(status_code=500, detail=stderr or "未知错误")
+
+        path = result.stdout.strip().rstrip("/") or "/"
+        return {"canceled": False, "path": path}
+        
+    elif system == "Windows":
+        # Windows 使用 tkinter
+        try:
+            def ask_directory():
+                import tkinter as tk
+                from tkinter import filedialog
+                root = tk.Tk()
+                root.withdraw()
+                root.attributes('-topmost', True)
+                path = filedialog.askdirectory(title="请选择要扫描的文件夹")
+                root.destroy()
+                return path
+
+            path = await asyncio.to_thread(ask_directory)
+            if not path:
+                return {"canceled": True, "path": None}
+            return {"canceled": False, "path": path}
+        except Exception as e:
+            logger.error(f"Windows 选择器失败: {e}")
+            raise HTTPException(status_code=500, detail=f"打开选择器失败: {str(e)}")
+            
+    else:
         raise HTTPException(
             status_code=400,
-            detail=f"原生选择器目前仅支持 macOS，当前系统: {system}"
+            detail=f"原生选择器目前仅支持 macOS 和 Windows，当前系统: {system}"
         )
 
-    # 让弹窗强制置顶
-    script = (
-        'tell application "System Events" to activate\n'
-        'set chosenFolder to choose folder with prompt "请选择要扫描的文件夹"\n'
-        'return POSIX path of chosenFolder'
-    )
-
-    try:
-        result = await asyncio.to_thread(
-            subprocess.run,
-            ["osascript", "-e", script],
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-    except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=408, detail="选择超时")
-    except FileNotFoundError:
-        raise HTTPException(status_code=500, detail="找不到 osascript 命令")
-
-    if result.returncode != 0:
-        stderr = (result.stderr or "").strip()
-        # 用户取消时 osascript 返回非零，stderr 含 "User canceled"
-        if "User canceled" in stderr or "-128" in stderr:
-            return {"canceled": True, "path": None}
-        raise HTTPException(status_code=500, detail=stderr or "未知错误")
-
-    path = result.stdout.strip().rstrip("/") or "/"
-    return {"canceled": False, "path": path}
 
 
-
+@app.get("/api/browse")
 async def browse_directory(path: str | None = None):
     """
     列出指定目录下的子文件夹，用于前端交互式选择。
@@ -418,6 +438,8 @@ async def create_clusters(request: ClusterRequest):
             include_projects=request.include_projects
         )
 
+        global current_clusters
+        current_clusters = clusters
         processing_time = time.time() - start_time
 
         return ClusterResponse(
@@ -460,22 +482,33 @@ async def get_files():
     )
 
 
+class RenameRequest(BaseModel):
+    new_name: str
+
+
 @app.post("/api/cluster/{cluster_id}/rename", response_model=OperationResponse)
-async def rename_cluster(cluster_id: str, new_name: str):
+async def rename_cluster(cluster_id: str, request: RenameRequest):
     """
     重命名聚类
 
     Args:
         cluster_id: 聚类ID
-        new_name: 新名称
-
-    Returns:
-        操作响应
+        request: 重命名请求
     """
-    # 这里需要实现状态管理
+    global current_clusters
+    
+    for cluster in current_clusters:
+        if cluster.id == cluster_id:
+            old_name = cluster.name
+            cluster.name = request.new_name
+            return OperationResponse(
+                success=True,
+                message=f"聚类 {old_name} 已重命名为 {request.new_name}"
+            )
+            
     return OperationResponse(
-        success=True,
-        message=f"聚类 {cluster_id} 已重命名为 {new_name}"
+        success=False,
+        message=f"未找到ID为 {cluster_id} 的聚类"
     )
 
 
@@ -486,15 +519,57 @@ async def export_cluster(cluster_id: str):
 
     Args:
         cluster_id: 聚类ID
-
-    Returns:
-        操作响应
     """
-    # 这里需要实现导出功能
-    return OperationResponse(
-        success=True,
-        message=f"聚类 {cluster_id} 已导出"
-    )
+    global current_clusters
+    import zipfile
+    import tempfile
+    from datetime import datetime
+
+    target_cluster = None
+    for cluster in current_clusters:
+        if cluster.id == cluster_id:
+            target_cluster = cluster
+            break
+            
+    if not target_cluster:
+        raise HTTPException(status_code=404, detail=f"未找到聚类: {cluster_id}")
+
+    try:
+        # 创建临时目录
+        export_dir = Path(tempfile.gettempdir()) / "doc_organizer_export"
+        export_dir.mkdir(exist_ok=True)
+        
+        # 清理非法字符作为文件名
+        safe_name = "".join([c for c in target_cluster.name if c.isalnum() or c in (' ', '-', '_')]).strip()
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        zip_filename = f"{safe_name}_{timestamp}.zip"
+        zip_path = export_dir / zip_filename
+        
+        with zipfile.ZipFile(zip_path, 'w') as zf:
+            for file_info in target_cluster.files:
+                file_path = Path(file_info.path)
+                if file_path.exists():
+                    # 在ZIP中保持文件名
+                    zf.write(file_path, arcname=file_path.name)
+        
+        # 自动打开文件夹并选中该 ZIP
+        system = platform.system()
+        try:
+            if system == "Windows":
+                subprocess.run(["explorer", "/select,", str(zip_path)])
+            elif system == "Darwin":
+                subprocess.run(["open", "-R", str(zip_path)])
+        except:
+            pass # 忽略打开失败的情况
+        
+        return OperationResponse(
+            success=True,
+            message=f"聚类 {target_cluster.name} 已导出到: {zip_path}",
+            data={"path": str(zip_path)}
+        )
+    except Exception as e:
+        logger.error(f"导出失败: {e}")
+        raise HTTPException(status_code=500, detail=f"导出失败: {str(e)}")
 
 
 @app.exception_handler(Exception)

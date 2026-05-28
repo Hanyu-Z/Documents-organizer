@@ -6,6 +6,7 @@ import { FolderOpen, Home, Monitor, HardDrive, Check } from 'lucide-react';
 import { scanApi, systemApi } from '../services/api';
 import type { ScanRequest } from '../types';
 import FolderBrowser from './FolderBrowser';
+import { useTranslation } from '../i18n'
 
 interface FolderSelectorProps {
   onScanStart: () => void;
@@ -27,6 +28,7 @@ export default function FolderSelector({
   onProgress,
   onComplete
 }: FolderSelectorProps) {
+  const { t } = useTranslation()
   const [scanning, setScanning] = useState(false);
   const [selectedPath, setSelectedPath] = useState<string>('');
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -35,7 +37,7 @@ export default function FolderSelector({
 
   const applyPickedPath = async (path: string) => {
     setSelectedPath(path);
-    setCopyHint(`已成功选择路径：${path}`);
+    setCopyHint(t('path_selected', { path }));
     setTimeout(() => setCopyHint(null), 3500);
   };
 
@@ -62,11 +64,11 @@ export default function FolderSelector({
   // 预设的常用路径
   const homeDir = (import.meta.env.VITE_HOME_DIR as string) || '/Users/zs';
   const commonPaths = [
-    { name: '桌面', path: `${homeDir}/Desktop`, icon: Monitor },
-    { name: '文档', path: `${homeDir}/Documents`, icon: FolderOpen },
-    { name: '下载', path: `${homeDir}/Downloads`, icon: FolderOpen },
-    { name: '用户目录', path: homeDir, icon: Home },
-    { name: '根目录', path: '/', icon: HardDrive },
+    { name: t('desktop'), path: `${homeDir}/Desktop`, icon: Monitor },
+    { name: t('documents'), path: `${homeDir}/Documents`, icon: FolderOpen },
+    { name: t('downloads'), path: `${homeDir}/Downloads`, icon: FolderOpen },
+    { name: t('user_home'), path: homeDir, icon: Home },
+    { name: t('root'), path: '/', icon: HardDrive },
   ];
 
   const handleQuickSelect = (path: string) => {
@@ -75,7 +77,7 @@ export default function FolderSelector({
 
   const handleScan = async () => {
     if (!selectedPath) {
-      alert('请先选择要扫描的文件夹');
+      alert(t('select_folder_first'));
       return;
     }
 
@@ -113,18 +115,18 @@ export default function FolderSelector({
           } else if (progress.status === 'error') {
             clearInterval(pollProgress);
             setScanning(false);
-            alert('扫描出错: ' + progress.message);
+            alert(t('scan_failed') + ': ' + progress.message);
           }
         } catch (error) {
           console.error('获取进度失败:', error);
           clearInterval(pollProgress);
           setScanning(false);
         }
-      }, 1000); // 每秒查询一次
+      }, 200); // 每200ms查询一次，更响应灵敏
 
     } catch (error) {
       console.error('启动扫描失败:', error);
-      alert('启动扫描失败: ' + (error as Error).message);
+      alert(t('picker_failed') + ': ' + (error as Error).message);
       setScanning(false);
     }
   };
@@ -133,17 +135,13 @@ export default function FolderSelector({
     <div className="space-y-6">
       {/* 标题 */}
       <div>
-        <h2 className="text-2xl font-bold text-gray-900">选择文件夹</h2>
-        <p className="mt-2 text-sm text-gray-600">
-          选择要整理的文件夹，系统将自动分析文件内容并进行语义聚类
-        </p>
+        <h2 className="text-2xl font-bold text-gray-900">{t('folder_title')}</h2>
+        <p className="mt-2 text-sm text-gray-600">{t('folder_sub')}</p>
       </div>
 
       {/* 快速选择 */}
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-3">
-          快速选择
-        </label>
+        <label className="block text-sm font-medium text-gray-700 mb-3">{t('quick_select')}</label>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {commonPaths.map((item) => {
             const Icon = item.icon;
@@ -151,16 +149,16 @@ export default function FolderSelector({
               <button
                 key={item.name}
                 onClick={() => handleQuickSelect(item.path)}
-                className={`flex items-center space-x-3 p-4 rounded-lg border-2 transition-all ${
+                className={`flex items-center space-x-3 p-4 rounded-lg border-2 transition-all min-w-0 ${
                   selectedPath === item.path
                     ? 'border-blue-500 bg-blue-50'
                     : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
                 }`}
               >
                 <Icon className="w-5 h-5 text-gray-600" />
-                <div className="text-left">
-                  <div className="font-medium text-gray-900">{item.name}</div>
-                  <div className="text-xs text-gray-500 truncate">{item.path}</div>
+                <div className="text-left min-w-0">
+                  <div className="font-medium text-gray-900 truncate">{item.name}</div>
+                  <div className="text-xs text-gray-500 truncate min-w-0 break-words">{item.path}</div>
                 </div>
               </button>
             );
@@ -170,15 +168,13 @@ export default function FolderSelector({
 
       {/* 自定义路径输入 */}
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-2">
-          或输入自定义路径
-        </label>
+        <label className="block text-sm font-medium text-gray-700 mb-2">{t('folder_title')}</label>
         <div className="flex space-x-2">
-          <input
+            <input
             type="text"
             value={selectedPath}
             onChange={(e) => setSelectedPath(e.target.value)}
-            placeholder="/Users/zs/CustomFolder"
+            placeholder={t('enter_path_placeholder')}
             className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
           />
           <button
@@ -186,10 +182,10 @@ export default function FolderSelector({
             onClick={handleNativePicker}
             disabled={pickingNative}
             className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-60 disabled:cursor-not-allowed transition-colors flex items-center space-x-2 text-sm text-gray-700"
-            title="打开系统选择文件夹对话框"
+            title={t('select_folder')}
           >
             <FolderOpen className="w-4 h-4" />
-            <span>{pickingNative ? '等待选择...' : '浏览...'}</span>
+            <span>{pickingNative ? t('picking') : t('browse')}</span>
           </button>
         </div>
         {copyHint && (
@@ -210,7 +206,7 @@ export default function FolderSelector({
             : 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800'
         }`}
       >
-        {scanning ? '正在扫描...' : '开始扫描'}
+        {scanning ? t('scanning_button') : t('start_scan_button')}
       </button>
 
       {browserOpen && (

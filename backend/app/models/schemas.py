@@ -67,6 +67,9 @@ class ClusterInfo(BaseModel):
     # 聚类特征
     keywords: List[str] = []
     time_range: Dict[str, datetime] = {}
+    
+    # 调试信息
+    debug_log: List[str] = []
 
     # 子分类
     sub_categories: Dict[str, List[FileInfo]] = {}

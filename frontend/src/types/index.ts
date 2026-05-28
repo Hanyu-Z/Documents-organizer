@@ -62,6 +62,7 @@ export interface ClusterInfo {
   created_date: string;
   keywords: string[];
   time_range: TimeRange;
+  debug_log?: string[];
   sub_categories: SubCategories;
 }
 

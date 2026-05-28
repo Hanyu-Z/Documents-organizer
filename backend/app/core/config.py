@@ -8,11 +8,20 @@ from typing import Optional, ClassVar, Set
 class Settings(BaseSettings):
     """系统配置"""
 
-    # API配置
-    ARK_API_KEY: str
+    # API 提供商配置 (可选: 'volcengine', 'gemini')
+    LLM_PROVIDER: str = ""
+
+    # Volcengine (Doubao) 配置
+    ARK_API_KEY: str = ""
     ARK_BASE_URL: str = "https://ark.cn-beijing.volces.com/api/v3"
-    EMBEDDING_MODEL: str = "doubao-embedding-large-text-250515"
-    CHAT_MODEL: str = "doubao-1-5-pro-32k-250115"
+    ARK_EMBEDDING_MODEL: str = "doubao-embedding-large-text-250515"
+    ARK_CHAT_MODEL: str = "doubao-1-5-pro-32k-250115"
+
+    # Google Gemini 配置
+    GEMINI_API_KEY: str = ""
+    GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
+    GEMINI_CHAT_MODEL: str = "gemini-1.5-flash"
 
     # 系统配置
     MAX_FILE_SIZE: int = 50 * 1024 * 1024  # 50MB
@@ -44,12 +53,20 @@ class Settings(BaseSettings):
     # 项目文件夹识别
     PROJECT_MARKERS: ClassVar[Set[str]] = {
         '.git', 'package.json', 'requirements.txt', 'setup.py',
-        'pom.xml', 'Cargo.toml', 'go.mod', 'README.md', 'Makefile'
+        'pom.xml', 'Cargo.toml', 'go.mod', 'Makefile'
     }
 
     class Config:
         env_file = ".env"
         case_sensitive = True
+
+    @property
+    def CHAT_MODEL(self) -> str:
+        return self.GEMINI_CHAT_MODEL if self.LLM_PROVIDER.lower() == "gemini" else self.ARK_CHAT_MODEL
+
+    @property
+    def EMBEDDING_MODEL(self) -> str:
+        return self.GEMINI_EMBEDDING_MODEL if self.LLM_PROVIDER.lower() == "gemini" else self.ARK_EMBEDDING_MODEL
 
 
 settings = Settings()

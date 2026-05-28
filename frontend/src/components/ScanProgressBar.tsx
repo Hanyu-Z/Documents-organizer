@@ -3,12 +3,14 @@
  */
 import { FileText, Loader2 } from 'lucide-react';
 import type { ScanProgress } from './FolderSelector';
+import { useTranslation } from '../i18n'
 
 interface ScanProgressBarProps {
   progress: ScanProgress;
 }
 
 export default function ScanProgressBar({ progress }: ScanProgressBarProps) {
+  const { t } = useTranslation()
   const { progress: percentage, totalFiles, processedFiles, currentFile, status, message } = progress;
   const isScanning = status === 'scanning' || status === 'started';
   const isCompleted = status === 'completed';
@@ -38,17 +40,18 @@ export default function ScanProgressBar({ progress }: ScanProgressBarProps) {
 
         <div className="flex-1">
           {isScanning && (
-            <p className="text-sm font-medium text-gray-900">正在扫描文件...</p>
+            <p className="text-sm font-medium text-gray-900">{message || t('scanning_files')}</p>
           )}
           {isCompleted && (
-            <p className="text-sm font-medium text-green-600">扫描完成!</p>
+            <p className="text-sm font-medium text-green-600">{t('scan_complete')}</p>
           )}
           {isError && (
-            <p className="text-sm font-medium text-red-600">扫描失败</p>
-          )}
-
-          {message && (
-            <p className="text-xs text-gray-500 mt-1">{message}</p>
+            <>
+              <p className="text-sm font-medium text-red-600">{t('scan_failed')}</p>
+              {message && (
+                <p className="text-xs text-gray-500 mt-1">{message}</p>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -76,7 +79,7 @@ export default function ScanProgressBar({ progress }: ScanProgressBarProps) {
           <div className="flex items-center space-x-2">
             <FileText className="w-4 h-4 text-gray-500" />
             <span className="text-gray-600">
-              已处理 <span className="font-medium">{processedFiles}</span> / <span className="font-medium">{totalFiles}</span> 个文件
+              {t('processed_files', { processed: processedFiles, total: totalFiles })}
             </span>
           </div>
         </div>
@@ -85,7 +88,7 @@ export default function ScanProgressBar({ progress }: ScanProgressBarProps) {
       {/* 当前文件 */}
       {isScanning && currentFile && (
         <div className="text-xs text-gray-500 truncate" title={currentFile}>
-          正在处理: {currentFile}
+          {t('processing_file', { file: currentFile })}
         </div>
       )}
     </div>

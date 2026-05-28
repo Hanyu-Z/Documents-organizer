@@ -21,9 +21,12 @@ import {
   Files,
   Check,
   X,
-} from 'lucide-react';
-import type { ClusterInfo, FileInfo } from '../types';
+  MessageSquareText,
+  } from 'lucide-react';
+  import type { ClusterInfo, FileInfo } from '../types';
+
 import { clusterApi, systemApi } from '../services/api';
+import { useTranslation } from '../i18n'
 
 interface ClusterResultsProps {
   clusters: ClusterInfo[];
@@ -53,10 +56,10 @@ const CATEGORY_COLORS = [
 
 function getCategoryTheme(categoryKey: string) {
   const knownThemes: Record<string, any> = {
-    reference: { name: '参考', icon: '📚', chip: 'bg-sky-100 text-sky-700', soft: 'bg-sky-50/80', border: 'border-sky-200/60' },
-    material: { name: '资料', icon: '📄', chip: 'bg-emerald-100 text-emerald-700', soft: 'bg-emerald-50/80', border: 'border-emerald-200/60' },
-    executable: { name: '执行', icon: '⚡', chip: 'bg-amber-100 text-amber-700', soft: 'bg-amber-50/80', border: 'border-amber-200/60' },
-    test: { name: '测试', icon: '🧪', chip: 'bg-violet-100 text-violet-700', soft: 'bg-violet-50/80', border: 'border-violet-200/60' },
+    reference: { translationKey: 'category_reference', icon: '📚', chip: 'bg-sky-100 text-sky-700', soft: 'bg-sky-50/80', border: 'border-sky-200/60' },
+    material: { translationKey: 'category_material', icon: '📄', chip: 'bg-emerald-100 text-emerald-700', soft: 'bg-emerald-50/80', border: 'border-emerald-200/60' },
+    executable: { translationKey: 'category_executable', icon: '⚡', chip: 'bg-amber-100 text-amber-700', soft: 'bg-amber-50/80', border: 'border-amber-200/60' },
+    test: { translationKey: 'category_test', icon: '🧪', chip: 'bg-violet-100 text-violet-700', soft: 'bg-violet-50/80', border: 'border-violet-200/60' },
   };
 
   if (knownThemes[categoryKey]) return knownThemes[categoryKey];
@@ -115,11 +118,27 @@ export default function ClusterResults({
   onClusterRename,
   onClusterExport,
 }: ClusterResultsProps) {
+  const { t, locale } = useTranslation()
   const [collapsedClusters, setCollapsedClusters] = useState<Set<string>>(() => {
     return new Set(clusters.map(c => c.id));
   });
   const [editingCluster, setEditingCluster] = useState<string | null>(null);
   const [newClusterName, setNewClusterName] = useState('');
+  const [showDebugLog, setShowDebugLog] = useState<Set<string>>(new Set());
+
+  const toggleDebug = (clusterId: string) => {
+    const next = new Set(showDebugLog);
+    if (next.has(clusterId)) {
+      next.delete(clusterId);
+    } else {
+      next.add(clusterId);
+      // 开启调试时，自动展开聚类卡片
+      const nextCollapsed = new Set(collapsedClusters);
+      nextCollapsed.delete(clusterId);
+      setCollapsedClusters(nextCollapsed);
+    }
+    setShowDebugLog(next);
+  };
 
   const toggleCluster = (clusterId: string) => {
     const next = new Set(collapsedClusters);
@@ -161,7 +180,7 @@ export default function ClusterResults({
   };
 
   const formatDate = (dateStr: string) =>
-    new Date(dateStr).toLocaleDateString('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' });
+    new Date(dateStr).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 
   const formatFileSize = (bytes: number) => {
     if (bytes < 1024) return bytes + ' B';
@@ -175,7 +194,7 @@ export default function ClusterResults({
     return (
       <div className="text-center py-16 text-slate-400">
         <Files className="w-12 h-12 mx-auto mb-3 text-slate-200" />
-        暂无聚类结果
+        {t('no_results')}
       </div>
     );
   }
@@ -185,11 +204,11 @@ export default function ClusterResults({
       {/* 总览条 */}
       <div className="flex items-center justify-between px-1">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">聚类结果</h2>
+          <h2 className="text-2xl font-bold text-slate-800">{t('results_title')}</h2>
           <p className="text-sm text-slate-500 mt-1">
-            共 <span className="font-semibold text-slate-700">{clusters.length}</span> 个主题
+            {t('total_clusters', { count: clusters.length })}
             ·{' '}
-            <span className="font-semibold text-slate-700">{totalFiles}</span> 个文件
+            {t('total_files', { count: totalFiles })}
           </p>
         </div>
       </div>
@@ -256,7 +275,7 @@ export default function ClusterResults({
                           {displayName}
                           {isHighlighted && (
                             <span className="ml-2 text-[10px] font-medium px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded-full align-middle">
-                              意图相关
+                              {t('step_cluster')}
                             </span>
                           )}
                         </h3>
@@ -264,7 +283,7 @@ export default function ClusterResults({
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                         <span className="inline-flex items-center">
                           <Files className="w-3.5 h-3.5 mr-1" />
-                          {cluster.file_count} 个文件
+                          {t('file_count', { count: cluster.file_count })}
                         </span>
                         {cluster.time_range.start && (
                           <span className="inline-flex items-center">
@@ -282,26 +301,35 @@ export default function ClusterResults({
                     {editingCluster !== cluster.id && (
                       <>
                         <button
+                          onClick={() => toggleDebug(cluster.id)}
+                          className={`p-1.5 rounded-lg transition-colors ${
+                            showDebugLog.has(cluster.id) ? 'bg-white text-sky-600 shadow-sm' : 'hover:bg-white/80 text-slate-500 hover:text-slate-700'
+                          }`}
+                          title="View Clustering Logic"
+                        >
+                          <MessageSquareText className="w-4 h-4" />
+                        </button>
+                        <button
                           onClick={() => {
                             setEditingCluster(cluster.id);
                             setNewClusterName(displayName);
                           }}
                           className="p-1.5 rounded-lg hover:bg-white/80 text-slate-500 hover:text-slate-700 transition-colors"
-                          title="重命名"
+                          title={t('rename')}
                         >
                           <Edit2 className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => handleExport(cluster.id)}
                           className="p-1.5 rounded-lg hover:bg-white/80 text-slate-500 hover:text-slate-700 transition-colors"
-                          title="导出为 ZIP"
+                          title={t('export_zip')}
                         >
                           <Download className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => toggleCluster(cluster.id)}
                           className="p-1.5 rounded-lg hover:bg-white/80 text-slate-500 hover:text-slate-700 transition-colors"
-                          title={collapsed ? '展开' : '折叠'}
+                          title={collapsed ? t('expand') : t('collapse')}
                         >
                           {collapsed ? (
                             <ChevronDown className="w-4 h-4" />
@@ -333,6 +361,32 @@ export default function ClusterResults({
               {/* 内容 */}
               {!collapsed && (
                 <div className="p-5 space-y-5 bg-slate-50/40 border-t border-white/50">
+                  {/* 逻辑推理记录 */}
+                  {showDebugLog.has(cluster.id) && (
+                    <div className="bg-slate-900/90 rounded-2xl p-4 shadow-inner">
+                      <div className="flex items-center justify-between mb-3">
+                        <h4 className="text-xs font-bold text-sky-400 uppercase tracking-wider flex items-center">
+                          <MessageSquareText className="w-3 h-3 mr-1.5" />
+                          Clustering Logic Inference Record
+                        </h4>
+                        <span className="text-[10px] text-slate-500 font-mono">DEBUG MODE</span>
+                      </div>
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-2 custom-scrollbar">
+                        {cluster.debug_log && cluster.debug_log.length > 0 ? (
+                          cluster.debug_log.map((log, idx) => (
+                            <div key={idx} className="text-[11px] font-mono text-slate-300 border-l-2 border-slate-700 pl-3 py-0.5 leading-relaxed">
+                              {log}
+                            </div>
+                          ))
+                        ) : (
+                          <div className="text-[11px] font-mono text-slate-500 italic pl-3">
+                            (No reasoning records for this cluster - likely mathematical grouping or project folder)
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   {cluster.name.startsWith('📁 项目：') ? (
                     // 仅显示为单一的项目文件夹
                     <div 
@@ -354,10 +408,10 @@ export default function ClusterResults({
                         {displayName}
                       </div>
                       <div className="text-sm font-medium text-slate-500 mt-2">
-                        包含 {cluster.file_count} 个文件
+                        {t('contains_files', { count: cluster.file_count })}
                       </div>
                       <div className="text-xs text-slate-400 mt-1.5 px-4">
-                        点击直接在系统中打开该项目文件夹
+                        {t('browse')}
                       </div>
                     </div>
                   ) : (
@@ -367,6 +421,7 @@ export default function ClusterResults({
                     .filter(([_, files]) => files && files.length > 0)
                     .map(([categoryKey, files]) => {
                       const cat = getCategoryTheme(categoryKey);
+                      const catDisplayName = cat.translationKey ? t(cat.translationKey) : cat.name;
 
                       return (
                         <section
@@ -378,7 +433,7 @@ export default function ClusterResults({
                             <div className="flex items-center space-x-2.5">
                               <span className="text-lg">{cat.icon}</span>
                               <span className="text-sm font-bold text-slate-700 tracking-wide">
-                                {cat.name}
+                                {catDisplayName}
                               </span>
                             </div>
                             <span
@@ -430,7 +485,7 @@ export default function ClusterResults({
                                         handleOpenFile(file);
                                       }}
                                       className="p-1.5 rounded-lg bg-white/90 backdrop-blur-sm shadow-sm border border-slate-200 hover:bg-slate-50 transition-colors"
-                                      title="用默认应用打开"
+                                      title={t('open_default_app')}
                                     >
                                       <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
                                     </button>
@@ -441,7 +496,7 @@ export default function ClusterResults({
                                         handleRevealFile(file);
                                       }}
                                       className="p-1.5 rounded-lg bg-white/90 backdrop-blur-sm shadow-sm border border-slate-200 hover:bg-slate-50 transition-colors"
-                                      title="在 Finder 中显示"
+                                      title={t('reveal_in_finder')}
                                     >
                                       <FolderSearch className="w-3.5 h-3.5 text-slate-500" />
                                     </button>
@@ -458,7 +513,7 @@ export default function ClusterResults({
                     (files) => !files || files.length === 0
                   ) && (
                     <div className="text-center py-4 text-xs text-slate-400">
-                      此聚类暂无可展示的子分类
+                      {t('no_results')}
                     </div>
                   )}
                   </>
@@ -472,3 +527,4 @@ export default function ClusterResults({
     </div>
   );
 }
+
