@@ -2,10 +2,14 @@
 文件内容提取和向量化服务
 """
 import os
+import base64
+import io
 from typing import List, Optional, Dict
 from pathlib import Path
 import logging
 from openai import OpenAI
+from PIL import Image
+import google.generativeai as genai
 
 from app.core.config import settings
 from app.models.schemas import FileInfo
@@ -113,6 +117,9 @@ class ContentExtractor:
             elif ext in ['.json', '.yaml', '.yml', '.xml']:
                 return ContentExtractor._extract_data(file_path, max_length)
 
+            elif ext in ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp']:
+                return f"[Image File: {Path(file_path).name}]"
+
             else:
                 # 对于图片等二进制文件，返回文件名
                 return Path(file_path).name
@@ -120,6 +127,30 @@ class ContentExtractor:
         except Exception as e:
             logger.warning(f"提取文件内容失败 {file_path}: {e}")
             return None
+
+    @staticmethod
+    def is_image(file_path: str) -> bool:
+        """判断是否为图片文件"""
+        ext = Path(file_path).suffix.lower()
+        return ext in ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp']
+
+    @staticmethod
+    def is_scanned_pdf(file_path: str) -> bool:
+        """判断是否为扫描版PDF（无文字或文字极少）"""
+        if Path(file_path).suffix.lower() != '.pdf':
+            return False
+        try:
+            import pypdf
+            with open(file_path, 'rb') as f:
+                reader = pypdf.PdfReader(f)
+                # 检查前两页
+                text_content = ""
+                for page in reader.pages[:2]:
+                    text_content += page.extract_text()
+                # 如果前两页文字少于 50 个字符，视为扫描版
+                return len(text_content.strip()) < 50
+        except:
+            return False
 
     @staticmethod
     def _extract_text(file_path: str, max_length: int) -> str:
@@ -318,34 +349,108 @@ class FileContentService:
     def __init__(self):
         self.extractor = ContentExtractor()
         self.embedding_service = EmbeddingService()
+        
+        # 初始化原生 Google Vision SDK (针对 Gemini)
+        if settings.LLM_PROVIDER.lower() == "gemini":
+            genai.configure(api_key=settings.GEMINI_API_KEY)
+            self.vision_model = genai.GenerativeModel(settings.GEMINI_CHAT_MODEL)
+            logger.info(f"Initialized native Google Vision SDK with model: {settings.GEMINI_CHAT_MODEL}")
+        else:
+            self.vision_model = None
+
+    def _extract_visual_summary(self, file_path: str) -> Optional[str]:
+        """使用 LLM Vision 能力分析图片或扫描件内容"""
+        try:
+            is_pdf = file_path.lower().endswith('.pdf')
+            img_to_process = None
+
+            if is_pdf:
+                # 将 PDF 第一页转换为图片
+                from pdf2image import convert_from_path
+                pages = convert_from_path(file_path, first_page=1, last_page=1)
+                if pages:
+                    img_to_process = pages[0]
+            else:
+                img_to_process = Image.open(file_path)
+
+            if not img_to_process:
+                return None
+
+            # 视觉分析提示词
+            prompt = "Describe this image or scanned document in detail for organization purposes. If it's a document, identify its type (invoice, certificate, research paper, etc.), extract key entities (names, dates, organizations), and provide a concise summary of its contents in English. Keep it under 200 words."
+
+            if self.vision_model:
+                # 使用原生 Google SDK
+                # 处理图片：如果是 RGBA 转换为 RGB
+                if img_to_process.mode in ("RGBA", "P"):
+                    img_to_process = img_to_process.convert("RGB")
+                
+                # 直接发送图片给原生 SDK
+                response = self.vision_model.generate_content([prompt, img_to_process])
+                result = response.text
+            else:
+                # Fallback 到 OpenAI 兼容方式 (用于非 Gemini 提供商，如豆包)
+                img_byte_arr = io.BytesIO()
+                if img_to_process.mode in ("RGBA", "P"):
+                    img_to_process = img_to_process.convert("RGB")
+                img_to_process.save(img_byte_arr, format='JPEG', quality=85)
+                image_data = base64.b64encode(img_byte_arr.getvalue()).decode('utf-8')
+
+                response = self.embedding_service.client.chat.completions.create(
+                    model=settings.CHAT_MODEL,
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": prompt},
+                                {
+                                    "type": "image_url",
+                                    "image_url": {
+                                        "url": f"data:image/jpeg;base64,{image_data}"
+                                    },
+                                },
+                            ],
+                        }
+                    ],
+                    max_tokens=500,
+                )
+                result = response.choices[0].message.content
+            
+            logger.info(f"视觉分析完成: {file_path}")
+            return result
+        except Exception as e:
+            logger.warning(f"视觉分析失败 {file_path}: {e}")
+            return f"[Visual analysis failed: {str(e)}]"
 
     def process_file(self, file_info: FileInfo) -> FileInfo:
         """
         处理单个文件：提取内容和创建向量
-
-        Args:
-            file_info: 文件信息对象
-
-        Returns:
-            处理后的文件信息对象
         """
-        # 提取内容预览
-        content_preview = self.extractor.extract_content_preview(
-            file_info.path,
-            max_length=500
-        )
-        file_info.content_preview = content_preview
+        is_visual = self.extractor.is_image(file_info.path) or self.extractor.is_scanned_pdf(file_info.path)
+        
+        if is_visual:
+            logger.info(f"检测到视觉内容，启动 AI Vision 分析: {file_info.name}")
+            visual_summary = self._extract_visual_summary(file_info.path)
+            file_info.description = visual_summary
+            file_info.content_preview = visual_summary[:500] if visual_summary else file_info.name
+        else:
+            # 提取内容预览
+            content_preview = self.extractor.extract_content_preview(
+                file_info.path,
+                max_length=500
+            )
+            file_info.content_preview = content_preview
+
+            # 提取描述
+            file_info.description = self.extractor.extract_description(
+                file_info.path,
+                content_preview
+            )
 
         # 提取标题
         file_info.title = self.extractor.extract_title(
             file_info.path,
-            content_preview
-        )
-
-        # 提取描述
-        file_info.description = self.extractor.extract_description(
-            file_info.path,
-            content_preview
+            file_info.content_preview
         )
 
         # 创建向量
@@ -356,29 +461,31 @@ class FileContentService:
     def process_files_batch(self, file_infos: List[FileInfo]) -> List[FileInfo]:
         """
         批量处理文件
-
-        Args:
-            file_infos: 文件信息列表
-
-        Returns:
-            处理后的文件信息列表
         """
         # 先提取内容
         for file_info in file_infos:
-            content_preview = self.extractor.extract_content_preview(
-                file_info.path,
-                max_length=500
-            )
-            file_info.content_preview = content_preview
+            is_visual = self.extractor.is_image(file_info.path) or self.extractor.is_scanned_pdf(file_info.path)
+            
+            if is_visual:
+                logger.info(f"检测到视觉内容 (Batch)，启动 AI Vision 分析: {file_info.name}")
+                visual_summary = self._extract_visual_summary(file_info.path)
+                file_info.description = visual_summary
+                file_info.content_preview = visual_summary[:500] if visual_summary else file_info.name
+            else:
+                content_preview = self.extractor.extract_content_preview(
+                    file_info.path,
+                    max_length=500
+                )
+                file_info.content_preview = content_preview
+
+                file_info.description = self.extractor.extract_description(
+                    file_info.path,
+                    content_preview
+                )
 
             file_info.title = self.extractor.extract_title(
                 file_info.path,
-                content_preview
-            )
-
-            file_info.description = self.extractor.extract_description(
-                file_info.path,
-                content_preview
+                file_info.content_preview
             )
 
         # 批量创建向量

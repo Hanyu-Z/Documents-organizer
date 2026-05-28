@@ -578,12 +578,12 @@ class ClusterService:
             unassigned_files = []
             
             for i, file in enumerate(valid_files):
-                sorted_indices = np.argsort(sim_matrix[i])[::-1]
-                best_intent_idx = sorted_indices[0]
+                # Find the best matching intent
+                best_intent_idx = int(np.argmax(sim_matrix[i]))
                 best_score = sim_matrix[i][best_intent_idx]
                 
-                # Further lower threshold to 0.35 for better matching with vague intents
-                absolute_threshold = 0.35 
+                # Even lower threshold for better assignment
+                absolute_threshold = 0.30 
                 log_prefix = f"File: {file.name} | "
 
                 if len(intents) == 1:
@@ -595,21 +595,20 @@ class ClusterService:
                         unassigned_files.append(file)
                         file.description = (file.description or "") + f" [DEBUG: Rejected from '{intents[best_intent_idx]}' score {best_score:.4f} < {absolute_threshold}]"
                 else:
-                    second_best_idx = sorted_indices[1]
+                    sorted_indices = np.argsort(sim_matrix[i])[::-1]
+                    second_best_idx = int(sorted_indices[1])
                     second_best_score = sim_matrix[i][second_best_idx]
                     margin = best_score - second_best_score
                     
                     score_info = f"Best({intents[best_intent_idx]}): {best_score:.4f}, Runner-up: {second_best_score:.4f}, Margin: {margin:.4f}"
                     
-                    # Be much more aggressive in assigning to intents. 
-                    # If it's a decent match (>0.5) OR it passes threshold with even a tiny margin, accept it.
-                    if best_score >= 0.50 or (best_score >= absolute_threshold and (margin >= 0.005 or best_score > 0.45)):
+                    # Be very aggressive: as long as it passes the absolute threshold, assign it to the best match
+                    if best_score >= absolute_threshold:
                         intent_buckets[best_intent_idx].append(file)
                         intent_debug_logs[best_intent_idx].append(log_prefix + score_info + " [MATCH SUCCESS]")
                     else:
                         unassigned_files.append(file)
-                        reason = f"score {best_score:.4f} low" if best_score < absolute_threshold else f"margin {margin:.4f} low"
-                        file.description = (file.description or "") + f" [DEBUG: Rejected from '{intents[best_intent_idx]}' {reason}]"
+                        file.description = (file.description or "") + f" [DEBUG: Rejected from '{intents[best_intent_idx]}' score {best_score:.4f} low]"
             
             # 5. 转换为 ClusterInfo 对象
             intent_clusters = []
@@ -650,22 +649,22 @@ class ClusterService:
         """
         for cluster in clusters:
             sub_categories = {
-                "reference": [],  # 参考文件
-                "material": [],  # 资料文件
-                "executable": [],  # 执行文件
-                "test": []  # 测试文件
+                UsageType.REFERENCE.value: [],  # 参考文件
+                UsageType.MATERIAL.value: [],  # 资料文件
+                UsageType.EXECUTABLE.value: [],  # 执行文件
+                UsageType.TEST.value: [],  # 测试文件
             }
 
             for file in cluster.files:
                 usage_type = self._classify_file_usage(file)
-                sub_categories[usage_type].append(file)
+                sub_categories[usage_type.value].append(file)
                 file.usage_type = usage_type
 
             cluster.sub_categories = sub_categories
 
         return clusters
 
-    def _classify_file_usage(self, file: FileInfo) -> str:
+    def _classify_file_usage(self, file: FileInfo) -> UsageType:
         """
         使用AI判断文件的用途类型
 
@@ -673,7 +672,7 @@ class ClusterService:
             file: 文件信息
 
         Returns:
-            用途类型: reference, material, executable, test
+            UsageType 枚举成员
         """
         # 基于规则快速判断
         filename_lower = file.name.lower()
@@ -681,27 +680,27 @@ class ClusterService:
         # 测试文件
         test_keywords = ['test', 'spec', 'mock', 'fixture', '__test__']
         if any(keyword in filename_lower for keyword in test_keywords):
-            return "test"
+            return UsageType.TEST
 
         # 参考文件（文档类）
         if file.file_type.value in ['document']:
             if any(keyword in filename_lower for keyword in ['readme', 'doc', 'guide', 'manual']):
-                return "reference"
-            return "material"
+                return UsageType.REFERENCE
+            return UsageType.MATERIAL
 
         # 执行文件（代码类）
         if file.file_type.value in ['code']:
             # 主执行文件
             if filename_lower in ['main.py', 'index.js', 'app.py', 'run.py']:
-                return "executable"
+                return UsageType.EXECUTABLE
             # 配置文件
             if any(keyword in filename_lower for keyword in ['config', 'setting', '.env']):
-                return "reference"
-            return "executable"
+                return UsageType.REFERENCE
+            return UsageType.EXECUTABLE
 
         # 数据文件
         if file.file_type.value == 'data':
-            return "material"
+            return UsageType.MATERIAL
 
         # 默认为资料文件
-        return "material"
+        return UsageType.MATERIAL

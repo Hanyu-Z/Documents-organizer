@@ -20,8 +20,8 @@ class Settings(BaseSettings):
     # Google Gemini 配置
     GEMINI_API_KEY: str = ""
     GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
-    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
-    GEMINI_CHAT_MODEL: str = "gemini-1.5-flash"
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-2"
+    GEMINI_CHAT_MODEL: str = "gemini-flash-latest"
 
     # 系统配置
     MAX_FILE_SIZE: int = 50 * 1024 * 1024  # 50MB
@@ -38,7 +38,7 @@ class Settings(BaseSettings):
         '.txt', '.md', '.pdf', '.docx', '.doc',
         '.py', '.js', '.ts', '.jsx', '.tsx', '.java', '.cpp', '.c', '.h',
         '.json', '.yaml', '.yml', '.xml', '.csv',
-        '.png', '.jpg', '.jpeg', '.gif', '.svg'
+        '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp'
     }
 
     # 系统目录排除
